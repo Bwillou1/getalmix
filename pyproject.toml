@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "getalmix"
+version = "0.1.0"
+description = "Everything from A to Z, locally. A modular CLI & local Web UI engine that stitches open streams, multi-language audio, and deep-zoom archives into SHA-256 verified files — no servers."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "AGPL-3.0-only" }
+authors = [{ name = "Bwillou1" }]
+keywords = ["cli", "hls", "iiif", "ffmpeg", "local-first", "sha256"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: GNU Affero General Public License v3",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia",
+    "Topic :: Utilities",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+image = ["Pillow>=10.0"]
+
+[project.scripts]
+getalmix = "getalmix.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["getalmix*"]
+
+[tool.setuptools.package-data]
+getalmix = ["ui/*.html", "ui/*.js"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

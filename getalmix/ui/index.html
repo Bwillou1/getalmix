@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>getalmix - local assembly</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --panel: #151b23;
+      --panel-2: #1b2430;
+      --line: #2b3744;
+      --text: #edf2f7;
+      --muted: #9aa8b7;
+      --accent: #8ce99a;
+      --accent-strong: #51cf66;
+      --danger: #ff8787;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 85% 0%, rgba(81, 207, 102, .09), transparent 32rem),
+        var(--bg);
+      color: var(--text);
+      font: 15px/1.55 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .shell { width: min(860px, calc(100% - 40px)); margin: 0 auto; padding: 34px 0 46px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .mark {
+      display: grid; place-items: center; width: 38px; height: 38px;
+      border: 1px solid var(--accent-strong); border-radius: 11px;
+      color: var(--accent); font: 700 19px var(--mono);
+    }
+    .eyebrow { margin: 0; color: var(--muted); font: 11px var(--mono); letter-spacing: .13em; text-transform: uppercase; }
+    h1 { margin: 1px 0 0; font-size: 21px; letter-spacing: -.03em; }
+    .local-badge { display: inline-flex; align-items: center; gap: 8px; color: var(--accent); font: 12px var(--mono); }
+    .local-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-strong); box-shadow: 0 0 12px var(--accent-strong); }
+    .hero { margin: 64px 0 28px; }
+    .hero h2 { max-width: 600px; margin: 0 0 12px; font-size: clamp(30px, 6vw, 48px); line-height: 1.08; letter-spacing: -.055em; }
+    .hero p { max-width: 630px; margin: 0; color: var(--muted); font-size: 16px; }
+    .panel { padding: 25px; border: 1px solid var(--line); border-radius: 16px; background: rgba(21, 27, 35, .92); box-shadow: 0 18px 60px rgba(0, 0, 0, .18); }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    label { display: grid; gap: 7px; color: var(--muted); font-size: 12px; font-weight: 600; }
+    input, select {
+      width: 100%; min-height: 43px; padding: 10px 12px;
+      border: 1px solid var(--line); border-radius: 8px; outline: none;
+      background: var(--panel-2); color: var(--text); font: 14px var(--mono);
+    }
+    input:focus, select:focus { border-color: var(--accent-strong); box-shadow: 0 0 0 3px rgba(81, 207, 102, .12); }
+    input::placeholder { color: #687888; }
+    .field { margin-bottom: 17px; }
+    .check { display: flex; align-items: center; gap: 9px; margin: 2px 0 22px; color: var(--muted); font-size: 13px; font-weight: 400; }
+    .check input { width: 16px; min-height: 16px; accent-color: var(--accent-strong); }
+    button {
+      display: flex; align-items: center; justify-content: space-between; width: 100%;
+      padding: 13px 16px; border: 0; border-radius: 8px; cursor: pointer;
+      background: var(--accent); color: #10251a; font: 700 14px system-ui, sans-serif;
+    }
+    button:hover { background: #a5f3b0; }
+    button:disabled { cursor: wait; opacity: .6; }
+    .hint { margin: 16px 0 0; color: var(--muted); font-size: 12px; }
+    .job { margin-top: 22px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+    .job-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 12px; font: 12px var(--mono); }
+    #status { color: var(--accent); }
+    #status.error { color: var(--danger); }
+    #job-id { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+    .track { height: 4px; overflow: hidden; border-radius: 4px; background: var(--line); }
+    .track::after { content: ""; display: block; width: 35%; height: 100%; background: var(--accent-strong); animation: slide 1.2s ease-in-out infinite alternate; }
+    .job.done .track::after, .job.error .track::after { width: 100%; animation: none; }
+    .job.error .track::after { background: var(--danger); }
+    pre { max-height: 310px; overflow: auto; margin: 16px 0 0; padding: 14px; border-radius: 8px; background: #0b1016; color: #c6d2de; font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+    footer { display: flex; justify-content: space-between; gap: 16px; margin-top: 24px; color: var(--muted); font: 11px var(--mono); }
+    @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(190%); } }
+    @media (max-width: 620px) {
+      .shell { width: min(100% - 26px, 860px); padding-top: 22px; }
+      .hero { margin-top: 44px; }
+      .grid { grid-template-columns: 1fr; gap: 0; }
+      .panel { padding: 19px; }
+      header { align-items: flex-start; }
+      .local-badge { font-size: 10px; }
+      footer { display: grid; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div class="brand">
+        <div class="mark" aria-hidden="true">g/</div>
+        <div><p class="eyebrow">modular local engine</p><h1>getalmix</h1></div>
+      </div>
+      <span class="local-badge">100% local</span>
+    </header>
+
+    <section class="hero">
+      <h2>Assemble without detours.</h2>
+      <p>Open streams and archives, assembled on your machine with a verifiable SHA-256 fingerprint.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="form-title">
+      <h2 id="form-title" hidden>New assembly</h2>
+      <form id="assemble-form">
+        <div class="field">
+          <label for="url">Stream or playlist URL
+            <input id="url" name="url" type="url" required spellcheck="false" autocomplete="off" placeholder="https://example.org/playlist.m3u8">
+          </label>
+        </div>
+        <div class="grid">
+          <div class="field">
+            <label for="output-dir">Output directory
+              <input id="output-dir" name="output_dir" value="./getalmix-output" spellcheck="false">
+            </label>
+          </div>
+          <div class="field">
+            <label for="output-name">Output filename (optional)
+              <input id="output-name" name="output_name" placeholder="my-output.mp4" spellcheck="false">
+            </label>
+          </div>
+        </div>
+        <div class="grid">
+          <div class="field">
+            <label for="skill">Skill
+              <select id="skill" name="skill"><option value="">Automatic detection</option></select>
+            </label>
+          </div>
+          <div class="field">
+            <label for="language">HLS audio language (optional)
+              <input id="language" name="language" placeholder="fr" spellcheck="false" autocomplete="off">
+            </label>
+          </div>
+        </div>
+        <label class="check"><input id="overwrite" type="checkbox"> Replace an existing file</label>
+        <button id="submit" type="submit"><span>Assemble stream</span><span aria-hidden="true">-&gt;</span></button>
+        <p class="hint">Native HLS VOD | FFmpeg, yt-dlp, or Streamlink for supported formats.</p>
+      </form>
+    </section>
+
+    <section id="job" class="job" hidden aria-live="polite">
+      <div class="job-head"><span id="status">Queued</span><span id="job-id"></span></div>
+      <div class="track" aria-hidden="true"></div>
+      <pre id="result" hidden></pre>
+    </section>
+
+    <footer><span>loopback | port 8080</span><span>no telemetry | local JSON receipt</span></footer>
+  </main>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
