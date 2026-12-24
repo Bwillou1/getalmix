@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from getalmix.core.cookies import load_cookie_jar, validate_cookie_file
 from getalmix.core.guard import (
     GuardError,
     validate_output_name,
@@ -47,7 +48,7 @@ def matches(url: str, content: str = "") -> bool:
     return True
 
 
-def _choose_tool(url: str, requested: str | None) -> str:
+def _choose_tool(url: str, requested: str | None, *, cookies: bool = False) -> str:
     if requested is not None:
         if not isinstance(requested, str):
             raise ValueError("The external tool must be specified as a string.")
@@ -56,7 +57,11 @@ def _choose_tool(url: str, requested: str | None) -> str:
             raise ValueError(
                 f"Unsupported tool: {requested}. Choose from {', '.join(sorted(_TOOLS))}."
             )
+        if cookies and tool != "yt-dlp":
+            raise ValueError("Cookie import requires --tool yt-dlp in the external wrapper.")
         return tool
+    if cookies:
+        return "yt-dlp"
     host = (urlsplit(url).hostname or "").lower()
     if host in _VIDEO_HOSTS or host.endswith(".youtube.com"):
         return "yt-dlp"
@@ -102,13 +107,19 @@ def assemble(
     timeout: float = 30.0,
     overwrite: bool = False,
     tool: str | None = None,
+    cookie_file: str | os.PathLike[str] | None = None,
     **_: Any,
 ) -> dict[str, Any]:
     """Run a local external tool without a shell and return its output file."""
 
     url = validate_url(url)
     timeout = validate_timeout(timeout)
-    tool = _choose_tool(url, tool)
+    cookie_path = validate_cookie_file(cookie_file) if cookie_file is not None else None
+    if cookie_path is not None:
+        # Validate the format before handing the path to yt-dlp. Cookie values
+        # remain in the user's file and are never added to the command line.
+        load_cookie_jar(cookie_path)
+    tool = _choose_tool(url, tool, cookies=cookie_path is not None)
     executable = shutil.which(tool)
     if not executable:
         raise RuntimeError(
@@ -142,11 +153,10 @@ def assemble(
             "--force-overwrites" if overwrite else "--no-overwrites",
             "-f",
             "bestvideo*+bestaudio/best",
-            "-o",
-            str(destination),
-            "--",
-            url,
         ]
+        if cookie_path is not None:
+            command.extend(["--cookies", str(cookie_path)])
+        command.extend(["-o", str(destination), "--", url])
     else:
         if destination.exists() and not overwrite:
             raise FileExistsError(f"File already exists: {destination}")
@@ -164,6 +174,10 @@ def assemble(
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RuntimeError(f"{tool} failed: {exc}") from exc
     if completed.returncode != 0:
+        if cookie_path is not None:
+            # External tools can echo request headers in diagnostics. Do not
+            # forward those diagnostics when authenticated cookies are in use.
+            raise RuntimeError(f"{tool} failed; check the cookie file and your authorization.")
         detail = (completed.stderr or completed.stdout or "").strip()[-2000:]
         raise RuntimeError(f"{tool} failed: {detail or 'unknown error'}")
 
@@ -172,6 +186,10 @@ def assemble(
     else:
         output = destination
     if output is None or not output.is_file():
+        if cookie_path is not None:
+            raise RuntimeError(
+                f"{tool} did not produce a usable output file; check the cookie file and authorization."
+            )
         detail = (completed.stderr or completed.stdout or "").strip()[-1000:]
         raise RuntimeError(f"{tool} did not produce a usable output file. {detail}")
     return {

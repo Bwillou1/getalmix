@@ -1,3 +1,7 @@
 include README.md
 include LICENSE
+include DISCLAIMER.md
+include ETHICS.md
+include SECURITY.md
+include CONTRIBUTING.md
 recursive-include getalmix/ui *.html *.js

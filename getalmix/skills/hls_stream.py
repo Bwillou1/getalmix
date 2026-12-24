@@ -1,8 +1,9 @@
 """Native HLS/VOD downloader with variant and audio-track selection.
 
-This module intentionally implements the open, unencrypted HLS subset with
-Python's standard library.  FFmpeg is used only to mux a separately selected
-audio track; argument lists and ``shell=False`` are used for every subprocess.
+This module intentionally implements the authenticated, unencrypted HLS subset
+with Python's standard library and optional user-supplied cookies. FFmpeg is
+used only to mux a separately selected audio track; argument lists and
+``shell=False`` are used for every subprocess.
 """
 
 from __future__ import annotations
@@ -14,12 +15,14 @@ import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
+from http.cookiejar import CookieJar
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, Request, build_opener
 
+from getalmix.core.cookies import load_cookie_jar
 from getalmix.core.guard import (
     GuardError,
     check_playlist_content,
@@ -31,7 +34,7 @@ from getalmix.core.guard import (
 
 SKILL = {
     "name": "hls_stream",
-    "description": "Download and assemble an unencrypted HLS VOD playlist.",
+    "description": "Download and assemble an unencrypted HLS VOD playlist, optionally with user cookies.",
     "native": True,
 }
 
@@ -250,22 +253,62 @@ def parse_playlist(text: str, url: str) -> MasterPlaylist | MediaPlaylist:
     return parse_media_playlist(text, url)
 
 
+def _origin(url: str) -> tuple[str, str, int | None]:
+    parsed = urlsplit(url)
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    return parsed.scheme.lower(), (parsed.hostname or "").lower(), port
+
+
 class _ValidatingRedirectHandler(HTTPRedirectHandler):
-    """Validate every redirect target before urllib follows it."""
+    """Validate redirects and never forward credentials to another origin."""
+
+    def __init__(self, cookie_jar: CookieJar | None = None):
+        self.cookie_jar = cookie_jar
+
+    @staticmethod
+    def _remove_headers(request: Request, names: set[str]) -> None:
+        for container in (request.headers, request.unredirected_hdrs):
+            for name in list(container):
+                if name.lower() in names:
+                    del container[name]
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         validate_url(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is None:
+            return None
+        cross_origin = _origin(req.full_url) != _origin(newurl)
+        if self.cookie_jar is not None or cross_origin:
+            sensitive = {"cookie", "cookie2"}
+            if cross_origin:
+                sensitive.update({"authorization", "proxy-authorization"})
+            self._remove_headers(redirected, sensitive)
+        if self.cookie_jar is not None:
+            # Recompute cookies for the redirect target instead of copying the
+            # original Cookie header. This also handles same-origin redirects.
+            self.cookie_jar.add_cookie_header(redirected)
+        return redirected
 
 
-def _open_url(url: str, timeout: float, headers: dict[str, str] | None = None):
+def _open_url(
+    url: str,
+    timeout: float,
+    headers: dict[str, str] | None = None,
+    cookie_jar: CookieJar | None = None,
+):
     url = validate_url(url)
     request_headers = {"User-Agent": _USER_AGENT, "Accept": "*/*"}
     if headers:
         request_headers.update(headers)
     request = Request(url, headers=request_headers)
+    handlers = [_ValidatingRedirectHandler(cookie_jar)]
+    if cookie_jar is not None:
+        handlers.append(HTTPCookieProcessor(cookie_jar))
     try:
-        response = build_opener(_ValidatingRedirectHandler()).open(request, timeout=timeout)
+        response = build_opener(*handlers).open(request, timeout=timeout)
     except GuardError:
         raise
     except HTTPError as exc:
@@ -286,8 +329,8 @@ def _open_url(url: str, timeout: float, headers: dict[str, str] | None = None):
     return response
 
 
-def _fetch_text(url: str, timeout: float) -> str:
-    with _open_url(url, timeout) as response:
+def _fetch_text(url: str, timeout: float, cookie_jar: CookieJar | None = None) -> str:
+    with _open_url(url, timeout, cookie_jar=cookie_jar) as response:
         data = response.read(_MAX_PLAYLIST_BYTES + 1)
     if len(data) > _MAX_PLAYLIST_BYTES:
         raise GuardError("The HLS playlist exceeds the maximum allowed size.")
@@ -319,11 +362,15 @@ def _range_header(segment: Segment, positions: dict[str, int]) -> str | None:
 
 
 def _download_segment(
-    segment: Segment, handle: Any, timeout: float, positions: dict[str, int]
+    segment: Segment,
+    handle: Any,
+    timeout: float,
+    positions: dict[str, int],
+    cookie_jar: CookieJar | None = None,
 ) -> None:
     range_header = _range_header(segment, positions)
     headers = {"Range": range_header} if range_header else None
-    with _open_url(segment.uri, timeout, headers) as response:
+    with _open_url(segment.uri, timeout, headers, cookie_jar=cookie_jar) as response:
         status = getattr(response, "status", None)
         if range_header and status is not None and status != 206:
             raise RuntimeError(
@@ -338,6 +385,7 @@ def _write_media(
     *,
     timeout: float,
     overwrite: bool,
+    cookie_jar: CookieJar | None = None,
 ) -> list[str]:
     """Concatenate a media playlist into *destination* atomically."""
 
@@ -354,10 +402,12 @@ def _write_media(
         with os.fdopen(descriptor, "wb") as handle:
             if playlist.init_segment:
                 sources.append(playlist.init_segment.uri)
-                _download_segment(playlist.init_segment, handle, timeout, positions)
+                _download_segment(
+                    playlist.init_segment, handle, timeout, positions, cookie_jar=cookie_jar
+                )
             for segment in playlist.segments:
                 sources.append(segment.uri)
-                _download_segment(segment, handle, timeout, positions)
+                _download_segment(segment, handle, timeout, positions, cookie_jar=cookie_jar)
             handle.flush()
             os.fsync(handle.fileno())
         if destination.exists() and not overwrite:
@@ -470,6 +520,7 @@ def assemble(
     variant: str | None = None,
     timeout: float = 30.0,
     overwrite: bool = False,
+    cookie_file: str | os.PathLike[str] | None = None,
     **_: Any,
 ) -> dict[str, Any]:
     """Download a complete HLS VOD playlist and return an assembly result.
@@ -483,16 +534,19 @@ def assemble(
 
     url = validate_url(url)
     timeout = validate_timeout(timeout)
+    cookie_jar = load_cookie_jar(cookie_file) if cookie_file is not None else None
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    playlist = parse_playlist(_fetch_text(url, timeout), url)
+    playlist = parse_playlist(_fetch_text(url, timeout, cookie_jar=cookie_jar), url)
     audio_track: MediaTrack | None = None
     selected_variant: Variant | None = None
 
     if isinstance(playlist, MasterPlaylist):
         selected_variant = _select_variant(playlist, variant)
         media_url = selected_variant.uri
-        media_playlist = parse_playlist(_fetch_text(media_url, timeout), media_url)
+        media_playlist = parse_playlist(
+            _fetch_text(media_url, timeout, cookie_jar=cookie_jar), media_url
+        )
         if not isinstance(media_playlist, MediaPlaylist):
             raise GuardError("The selected variant is not a media playlist.")
         if language:
@@ -528,12 +582,16 @@ def assemble(
     sources: list[str] = []
     if audio_track is None:
         sources = _write_media(
-            media_playlist, destination, timeout=timeout, overwrite=overwrite
+            media_playlist,
+            destination,
+            timeout=timeout,
+            overwrite=overwrite,
+            cookie_jar=cookie_jar,
         )
     else:
         if not audio_track.uri:
             raise ValueError("The selected audio track has no URI.")
-        audio_text = _fetch_text(audio_track.uri, timeout)
+        audio_text = _fetch_text(audio_track.uri, timeout, cookie_jar=cookie_jar)
         audio_playlist = parse_playlist(audio_text, audio_track.uri)
         if not isinstance(audio_playlist, MediaPlaylist):
             raise GuardError("The selected audio track is not a media playlist.")
@@ -545,11 +603,19 @@ def assemble(
             video_path = temporary / ("video" + video_extension)
             audio_path = temporary / ("audio" + (".mp4" if audio_playlist.init_segment else ".ts"))
             sources = _write_media(
-                media_playlist, video_path, timeout=timeout, overwrite=True
+                media_playlist,
+                video_path,
+                timeout=timeout,
+                overwrite=True,
+                cookie_jar=cookie_jar,
             )
             sources.extend(
                 _write_media(
-                    audio_playlist, audio_path, timeout=timeout, overwrite=True
+                    audio_playlist,
+                    audio_path,
+                    timeout=timeout,
+                    overwrite=True,
+                    cookie_jar=cookie_jar,
                 )
             )
             mixed = temporary / ("mixed" + destination.suffix)

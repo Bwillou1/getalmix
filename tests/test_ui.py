@@ -1,16 +1,21 @@
 import http.client
 import json
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
+from getalmix.core.consent import TERMS_VERSION
 from getalmix.ui.server import create_server
 
 
 class UITests(unittest.TestCase):
     def setUp(self):
-        self.server = create_server("127.0.0.1", 0)
+        self.temporary = tempfile.TemporaryDirectory()
+        self.consent_dir = Path(self.temporary.name) / "config"
+        self.server = create_server("127.0.0.1", 0, consent_dir=self.consent_dir)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.port = self.server.server_address[1]
@@ -19,6 +24,7 @@ class UITests(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.thread.join()
+        self.temporary.cleanup()
 
     def request(self, method, path, body=None, headers=None):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
@@ -40,6 +46,7 @@ class UITests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"getalmix", data)
         self.assertIn(b'/app.js', data)
+        self.assertIn(b'cookie-file', data)
         self.assertNotIn(b"<script>", data)
         self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
         self.assertNotIn("script-src 'self' 'unsafe-inline'", headers["Content-Security-Policy"])
@@ -92,12 +99,53 @@ class UITests(unittest.TestCase):
         status, _, _ = self.request("POST", "/api/assemble", body)
         self.assertEqual(status, 400)
 
-    def test_valid_job_is_accepted_and_completes(self):
+    def accept_terms(self):
+        body = json.dumps({"accepted": True, "terms_version": TERMS_VERSION}).encode()
+        status, data, _ = self.request("POST", "/api/consent", body)
+        self.assertEqual(status, 200, data)
+        self.assertTrue(json.loads(data)["accepted"])
+
+    def test_assembly_requires_explicit_ui_consent(self):
         body = json.dumps({"url": "https://example.org/media.m3u8"}).encode()
+        with patch("getalmix.ui.server.assemble") as assemble:
+            status, data, _ = self.request("POST", "/api/assemble", body)
+            self.assertEqual(status, 403)
+            self.assertTrue(json.loads(data)["consent_required"])
+            assemble.assert_not_called()
+
+        status, data, _ = self.request("GET", "/api/consent")
+        self.assertEqual(status, 200)
+        self.assertFalse(json.loads(data)["accepted"])
+        self.accept_terms()
+        status, data, _ = self.request("GET", "/api/consent")
+        self.assertTrue(json.loads(data)["accepted"])
+
+    def test_consent_endpoint_requires_affirmative_current_version(self):
+        for payload in (
+            {},
+            {"accepted": False, "terms_version": TERMS_VERSION},
+            {"accepted": True, "terms_version": "outdated"},
+        ):
+            with self.subTest(payload=payload):
+                status, _, _ = self.request(
+                    "POST", "/api/consent", json.dumps(payload).encode()
+                )
+                self.assertEqual(status, 400)
+        status, data, _ = self.request("GET", "/api/consent")
+        self.assertFalse(json.loads(data)["accepted"])
+
+    def test_valid_job_is_accepted_and_completes_after_consent(self):
+        self.accept_terms()
+        body = json.dumps(
+            {
+                "url": "https://example.org/media.m3u8",
+                "cookie_file": "/tmp/getalmix-test-cookies.txt",
+            }
+        ).encode()
         with patch(
             "getalmix.ui.server.assemble",
             return_value={"output": "/tmp/getalmix-test.ts", "sha256": "abc123"},
-        ):
+        ) as assemble:
             status, data, _ = self.request("POST", "/api/assemble", body)
             self.assertEqual(status, 202)
             job_id = json.loads(data)["id"]
@@ -112,6 +160,9 @@ class UITests(unittest.TestCase):
             else:
                 self.fail("The local job did not complete")
             self.assertEqual(job["result"]["output"], "/tmp/getalmix-test.ts")
+            self.assertEqual(
+                assemble.call_args.kwargs["cookie_file"], "/tmp/getalmix-test-cookies.txt"
+            )
 
     def test_public_bind_address_is_refused(self):
         with self.assertRaises(ValueError):

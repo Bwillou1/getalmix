@@ -54,6 +54,74 @@ class ExternalWrapperTests(unittest.TestCase):
                 )
             self.assertEqual(result["output"], str(produced.resolve()))
 
+    def test_cookie_file_is_passed_to_yt_dlp_without_exposing_values(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output_dir = root / "output"
+            cookie_file = root / "cookies.txt"
+            cookie_file.write_text(
+                "# Netscape HTTP Cookie File\n"
+                "example.org\tFALSE\t/\tFALSE\t0\tsession\tsecret-value\n",
+                encoding="utf-8",
+            )
+            produced = output_dir / "movie.webm"
+            commands = []
+
+            def fake_run(command, **kwargs):
+                commands.append(command)
+                produced.write_bytes(b"media")
+                return subprocess.CompletedProcess(command, 0, str(produced) + "\n", "")
+
+            with patch.object(external_wrap.shutil, "which", return_value="/usr/bin/yt-dlp"), patch.object(
+                external_wrap.subprocess, "run", side_effect=fake_run
+            ):
+                result = external_wrap.assemble(
+                    "https://example.org/video",
+                    output_dir=output_dir,
+                    output_name="movie",
+                    tool="yt-dlp",
+                    cookie_file=cookie_file,
+                )
+
+            command = commands[0]
+            cookie_index = command.index("--cookies")
+            self.assertEqual(command[cookie_index + 1], str(cookie_file.resolve()))
+            self.assertNotIn("secret-value", " ".join(command))
+            self.assertEqual(result["output"], str(produced.resolve()))
+
+    def test_cookie_import_selects_yt_dlp_and_rejects_incompatible_tools(self):
+        self.assertEqual(
+            external_wrap._choose_tool("https://example.org/video", None, cookies=True),
+            "yt-dlp",
+        )
+        with self.assertRaises(ValueError):
+            external_wrap._choose_tool("https://example.org/video", "ffmpeg", cookies=True)
+
+    def test_authenticated_tool_errors_do_not_echo_cookie_values(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cookie_file = root / "cookies.txt"
+            cookie_file.write_text(
+                "# Netscape HTTP Cookie File\n"
+                "example.org\tFALSE\t/\tFALSE\t0\tsession\tsecret-value\n",
+                encoding="utf-8",
+            )
+
+            def fake_run(command, **kwargs):
+                return subprocess.CompletedProcess(command, 1, "", "Cookie: session=secret-value")
+
+            with patch.object(external_wrap.shutil, "which", return_value="/usr/bin/yt-dlp"), patch.object(
+                external_wrap.subprocess, "run", side_effect=fake_run
+            ):
+                with self.assertRaises(RuntimeError) as error:
+                    external_wrap.assemble(
+                        "https://example.org/video",
+                        output_dir=root / "output",
+                        tool="yt-dlp",
+                        cookie_file=cookie_file,
+                    )
+            self.assertNotIn("secret-value", str(error.exception))
+
     def test_output_name_cannot_be_an_option(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(ValueError):
