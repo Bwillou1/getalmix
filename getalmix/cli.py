@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Sequence
 
 from getalmix import __version__
+from getalmix.core.consent import ensure_cli_consent
 from getalmix.core.engine import assemble
 from getalmix.core.guard import GuardError
 from getalmix.core.registry import SkillNotFoundError, get_registry
@@ -30,6 +31,11 @@ def _assemble_parser() -> argparse.ArgumentParser:
     parser.add_argument("--timeout", type=float, default=30.0, help="Timeout in seconds (default: 30)")
     parser.add_argument("--overwrite", action="store_true", help="Replace an existing output")
     parser.add_argument("--no-receipt", action="store_true", help="Do not write the JSON receipt")
+    parser.add_argument(
+        "--accept-terms",
+        action="store_true",
+        help="Accept and save the responsible-use terms before assembly",
+    )
     parser.add_argument("--json", action="store_true", dest="json_output", help="Output the result as JSON")
     return parser
 
@@ -93,8 +99,29 @@ def _verify(arguments: Sequence[str]) -> int:
     return 0 if valid else 1
 
 
+def _read_json_consent(prompt: str) -> str:
+    """Read an interactive answer without polluting JSON on stdout."""
+
+    print(prompt, end="", file=sys.stderr, flush=True)
+    answer = sys.stdin.readline()
+    if answer == "":
+        raise EOFError
+    return answer.rstrip("\r\n")
+
+
+def _write_json_consent(text: str) -> None:
+    print(text, file=sys.stderr)
+
+
 def _assemble(arguments: Sequence[str]) -> int:
     args = _assemble_parser().parse_args(list(arguments))
+    consent_options = {}
+    if args.json_output:
+        consent_options = {
+            "input_func": _read_json_consent,
+            "output_func": _write_json_consent,
+        }
+    ensure_cli_consent(accept=args.accept_terms, **consent_options)
     result = assemble(
         args.url,
         output_dir=args.output_dir,

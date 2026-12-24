@@ -47,4 +47,4 @@ Native skills are preferred during detection. A skill must validate every URL it
 
 ## Ethics
 
-Contribute only for content you have the right to access and reuse. Do not help bypass technical protection measures.
+Contribute only for content you have the right to access and reuse. Do not help bypass technical protection measures. See `ETHICS.md` for responsible-use, abuse-reporting, and takedown procedures, and `SECURITY.md` for private vulnerability reports.

@@ -4,8 +4,15 @@ const jobPanel = document.querySelector('#job');
 const statusLabel = document.querySelector('#status');
 const jobId = document.querySelector('#job-id');
 const result = document.querySelector('#result');
+const consentPanel = document.querySelector('#consent-panel');
+const assemblyPanel = document.querySelector('#assembly-panel');
+const acceptTerms = document.querySelector('#accept-terms');
+const acceptTermsButton = document.querySelector('#accept-terms-button');
+const consentError = document.querySelector('#consent-error');
 let activeJob = null;
 let pollTimer = null;
+let termsAccepted = false;
+let termsVersion = null;
 
 function showJob(job) {
   jobPanel.hidden = false;
@@ -29,6 +36,71 @@ function showJob(job) {
     submit.disabled = true;
   }
 }
+
+function showAssembly() {
+  consentPanel.hidden = true;
+  assemblyPanel.hidden = false;
+  submit.disabled = Boolean(activeJob);
+}
+
+function showConsent(message = '') {
+  consentPanel.hidden = false;
+  assemblyPanel.hidden = true;
+  submit.disabled = true;
+  consentError.hidden = !message;
+  consentError.textContent = message;
+}
+
+function updateAcceptButton() {
+  acceptTermsButton.disabled = !acceptTerms.checked || !termsVersion;
+}
+
+async function loadConsent() {
+  try {
+    const response = await fetch('/api/consent');
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Unable to read consent status');
+    termsVersion = data.terms_version;
+    if (!termsVersion) throw new Error('Terms version is missing');
+    termsAccepted = data.accepted === true;
+    if (termsAccepted) {
+      showAssembly();
+    } else {
+      showConsent();
+    }
+  } catch (error) {
+    termsAccepted = false;
+    showConsent(error.message);
+  }
+  updateAcceptButton();
+}
+
+acceptTerms.addEventListener('change', () => {
+  consentError.hidden = true;
+  updateAcceptButton();
+});
+
+acceptTermsButton.addEventListener('click', async () => {
+  if (!acceptTerms.checked || !termsVersion) return;
+  acceptTermsButton.disabled = true;
+  consentError.hidden = true;
+  try {
+    const response = await fetch('/api/consent', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({accepted: true, terms_version: termsVersion})
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Request rejected');
+    termsAccepted = true;
+    showAssembly();
+  } catch (error) {
+    termsAccepted = false;
+    showConsent(error.message);
+  } finally {
+    updateAcceptButton();
+  }
+});
 
 async function poll() {
   if (!activeJob) return;
@@ -55,6 +127,10 @@ async function poll() {
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (!termsAccepted) {
+    showConsent('Please accept the responsible-use terms before assembly.');
+    return;
+  }
   if (activeJob) return;
   result.hidden = true;
   statusLabel.classList.remove('error');
@@ -76,7 +152,14 @@ form.addEventListener('submit', async (event) => {
       body: JSON.stringify(payload)
     });
     const job = await response.json();
-    if (!response.ok) throw new Error(job.error || 'Request rejected');
+    if (!response.ok) {
+      if (job.consent_required) {
+        termsAccepted = false;
+        showConsent(job.error);
+        return;
+      }
+      throw new Error(job.error || 'Request rejected');
+    }
     activeJob = job.id;
     showJob(job);
     poll();
@@ -98,3 +181,5 @@ fetch('/api/skills').then(response => response.json()).then(data => {
     select.appendChild(option);
   });
 }).catch(() => { /* automatic detection still works without this list */ });
+
+loadConsent();

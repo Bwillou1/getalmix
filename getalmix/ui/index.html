@@ -103,7 +103,19 @@
       <p>Open streams and archives, assembled on your machine with a verifiable SHA-256 fingerprint.</p>
     </section>
 
-    <section class="panel" aria-labelledby="form-title">
+    <section id="consent-panel" class="panel" aria-labelledby="consent-title">
+      <h2 id="consent-title">Responsible use required</h2>
+      <p>Before the first assembly, confirm that you will use getalmix only for content you have the right to access and reuse.</p>
+      <ul>
+        <li>You are responsible for copyright and source terms.</li>
+        <li>Do not bypass DRM, encryption, or authentication.</li>
+      </ul>
+      <label class="check"><input id="accept-terms" type="checkbox"> I accept the responsible-use terms</label>
+      <button id="accept-terms-button" type="button" disabled>Accept and continue</button>
+      <p id="consent-error" class="hint" hidden></p>
+    </section>
+
+    <section id="assembly-panel" class="panel" aria-labelledby="form-title" hidden>
       <h2 id="form-title" hidden>New assembly</h2>
       <form id="assemble-form">
         <div class="field">

@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from getalmix import __version__
+from getalmix.core.consent import TERMS_VERSION, has_consent, record_consent
 from getalmix.core.engine import assemble
 from getalmix.core.guard import (
     GuardError,
@@ -81,8 +82,9 @@ class GetalmixHTTPServer(ThreadingHTTPServer):
     server_version = "getalmix"
     sys_version = ""
 
-    def __init__(self, address: tuple[str, int]):
+    def __init__(self, address: tuple[str, int], *, consent_dir: str | Path | None = None):
         self.jobs = JobManager()
+        self.consent_dir = consent_dir
         if ipaddress.ip_address(address[0]).version == 6:
             self.address_family = socket.AF_INET6
         super().__init__(address, UIRequestHandler)
@@ -130,6 +132,12 @@ class UIRequestHandler(BaseHTTPRequestHandler):
         self._headers(content_type, len(data))
         self.end_headers()
         self.wfile.write(data)
+
+    def _read_json_body(self) -> Any:
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0 or length > _MAX_BODY_BYTES:
+            raise ValueError("Request body is empty or too large.")
+        return json.loads(self.rfile.read(length).decode("utf-8"))
 
     def _host_allowed(self) -> bool:
         """Reject DNS-rebinding style Host headers and unexpected ports."""
@@ -198,6 +206,12 @@ class UIRequestHandler(BaseHTTPRequestHandler):
         self._json(403, {"error": "Local request is not allowed."}, close=True)
         return False
 
+    def _consent_status(self) -> dict[str, Any]:
+        return {
+            "accepted": has_consent("ui", config_dir=self.server.consent_dir),
+            "terms_version": TERMS_VERSION,
+        }
+
     def do_GET(self) -> None:  # noqa: N802 - stdlib handler API
         if not self._request_allowed():
             return
@@ -214,6 +228,9 @@ class UIRequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/health":
             self._json(200, {"status": "ok", "version": __version__, "local": True})
+            return
+        if path == "/api/consent":
+            self._json(200, self._consent_status())
             return
         if path == "/api/skills":
             self._json(
@@ -254,7 +271,7 @@ class UIRequestHandler(BaseHTTPRequestHandler):
         }
         unknown = set(payload) - allowed
         if unknown:
-            raise ValueError(f"Champs inconnus : {', '.join(sorted(unknown))}.")
+            raise ValueError(f"Unknown fields: {', '.join(sorted(unknown))}.")
         if not isinstance(payload.get("url"), str):
             raise ValueError("The 'url' field is required.")
         payload["url"] = validate_url(payload["url"])
@@ -284,6 +301,19 @@ class UIRequestHandler(BaseHTTPRequestHandler):
                 raise ValueError(f"The '{key}' field must be a boolean.")
         return payload
 
+    @staticmethod
+    def _validate_consent_payload(payload: Any) -> dict[str, Any]:
+        if not isinstance(payload, dict):
+            raise ValueError("Request body must be a JSON object.")
+        unknown = set(payload) - {"accepted", "terms_version"}
+        if unknown:
+            raise ValueError(f"Unknown fields: {', '.join(sorted(unknown))}.")
+        if payload.get("accepted") is not True:
+            raise ValueError("Explicit acceptance of the responsible-use terms is required.")
+        if payload.get("terms_version") != TERMS_VERSION:
+            raise ValueError("The terms version is missing or outdated.")
+        return payload
+
     def do_POST(self) -> None:  # noqa: N802 - stdlib handler API
         if not self._request_allowed():
             return
@@ -292,20 +322,40 @@ class UIRequestHandler(BaseHTTPRequestHandler):
         except ValueError:
             self._json(400, {"error": "Invalid request path."}, close=True)
             return
-        if path != "/api/assemble":
+        if path not in {"/api/assemble", "/api/consent"}:
             self._json(404, {"error": "Endpoint not found."}, close=True)
             return
         if self.headers.get_content_type() != "application/json":
             self._json(415, {"error": "Content-Type application/json is required."}, close=True)
             return
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if length <= 0 or length > _MAX_BODY_BYTES:
-                raise ValueError("Request body is empty or too large.")
-            payload = json.loads(self.rfile.read(length).decode("utf-8"))
-            payload = self._validate_payload(payload)
+            payload = self._read_json_body()
+            if path == "/api/consent":
+                payload = self._validate_consent_payload(payload)
+            else:
+                payload = self._validate_payload(payload)
         except (ValueError, TypeError, json.JSONDecodeError, GuardError) as exc:
             self._json(400, {"error": str(exc)}, close=True)
+            return
+
+        if path == "/api/consent":
+            try:
+                record_consent("ui", config_dir=self.server.consent_dir)
+            except OSError as exc:
+                self._json(500, {"error": f"Unable to save consent: {exc}"}, close=True)
+                return
+            self._json(200, {"accepted": True, "terms_version": TERMS_VERSION})
+            return
+
+        if not has_consent("ui", config_dir=self.server.consent_dir):
+            self._json(
+                403,
+                {
+                    "error": "Responsible-use terms must be accepted before assembly.",
+                    "consent_required": True,
+                },
+                close=True,
+            )
             return
         try:
             job = self.server.jobs.start(payload)
@@ -315,8 +365,10 @@ class UIRequestHandler(BaseHTTPRequestHandler):
         self._json(202, job)
 
 
-def create_server(host: str = "127.0.0.1", port: int = 8080) -> GetalmixHTTPServer:
-    """Create a server bound to loopback only; port 0 is useful for tests."""
+def create_server(
+    host: str = "127.0.0.1", port: int = 8080, *, consent_dir: str | Path | None = None
+) -> GetalmixHTTPServer:
+    """Create a loopback-only server; port 0 and consent_dir support tests."""
 
     if not isinstance(host, str) or not _loopback(host):
         raise ValueError("The web interface must remain on a loopback address.")
@@ -324,7 +376,7 @@ def create_server(host: str = "127.0.0.1", port: int = 8080) -> GetalmixHTTPServ
         host = "127.0.0.1"
     if isinstance(port, bool) or not isinstance(port, int) or not 0 <= port <= 65535:
         raise ValueError("Invalid port.")
-    return GetalmixHTTPServer((host, port))
+    return GetalmixHTTPServer((host, port), consent_dir=consent_dir)
 
 
 def serve(host: str = "127.0.0.1", port: int = 8080) -> None:
