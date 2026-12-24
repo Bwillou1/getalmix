@@ -1,0 +1,199 @@
+GETALMIX — COMPLETE FORMAT & EXTENSION MATRIX (FORMATS.txt)
+Repository: Bwillou1/getalmix
+Baseline Status: UNSUPPORTED (all open formats marked UNSUPPORTED until implemented; DRM/unsafe marked NO)
+
+STATUS LEGEND
+[NATIVE]      Built-in Python/Rust engine support (no external tools required)
+[WRAPPER]     Supported via verified local binary (FFmpeg, Streamlink, yt-dlp)
+[BETA]        Functional on standard streams; edge-case validation in progress
+[PRE-BETA]    Experimental implementation; behavior may change
+[UNSUPPORTED] Not supported yet (planned on roadmap)
+[NO]          Blocked permanently by core/guard.py (DRM / proprietary / unsafe)
+
+================================================================================
+1. VIDEO, BROADCAST & STREAMING (Manifests + Segments + Output Containers)
+================================================================================
+--- Adaptive Manifests & Playlists (often paired with .ts / .m4s / .vtt) ---
+.m3u8                 : UNSUPPORTED  (target: NATIVE)    # HLS playlist (pairs with .ts, .m4s, .aac, .vtt)
+.m3u                  : UNSUPPORTED  (target: NATIVE)    # Standard media playlist
+.mpd                  : UNSUPPORTED  (target: BETA)      # MPEG-DASH manifest (pairs with .m4s, .mp4, .ttml)
+.ism                  : UNSUPPORTED  (target: PRE-BETA)  # Microsoft Smooth Streaming manifest (pairs with .isma, .ismv)
+.isml                 : UNSUPPORTED  (target: PRE-BETA)  # Smooth Streaming live manifest
+.f4m                  : UNSUPPORTED  (target: WRAPPER)   # Adobe HDS Flash manifest (pairs with .f4f)
+.smil                 : UNSUPPORTED  (target: PRE-BETA)  # Synchronized Multimedia Integration Language (multi-bitrate)
+.asx                  : UNSUPPORTED  (target: WRAPPER)   # Advanced Stream Redirector playlist
+.xspf                 : UNSUPPORTED  (target: NATIVE)    # XML Shareable Playlist Format
+.pls                  : UNSUPPORTED  (target: NATIVE)    # Shoutcast / Icecast audio/video playlist
+
+--- Raw Stream Chunks & Broadcast Transport (paired with manifests above) ---
+.ts                   : UNSUPPORTED  (target: NATIVE)    # MPEG-2 Transport Stream segment (HLS / DVB)
+.m2ts                 : UNSUPPORTED  (target: NATIVE)    # Blu-ray / AVCHD MPEG-2 Transport Stream
+.mts                  : UNSUPPORTED  (target: NATIVE)    # AVCHD camera transport stream
+.m4s                  : UNSUPPORTED  (target: NATIVE)    # MPEG-DASH / CMAF media segment (requires init .mp4/.m4i)
+.m4i                  : UNSUPPORTED  (target: NATIVE)    # CMAF / DASH initialization header segment
+.m4v                  : UNSUPPORTED  (target: NATIVE)    # Raw MPEG-4 video elementary stream (pairs with .m4a)
+.cmfv                 : UNSUPPORTED  (target: NATIVE)    # CMAF video track fragment (pairs with .cmfa / .cmft)
+.f4f                  : UNSUPPORTED  (target: WRAPPER)   # Adobe HDS video fragment (pairs with .f4m)
+.ismv                 : UNSUPPORTED  (target: PRE-BETA)  # Smooth Streaming video fragment (pairs with .isma)
+.trp                  : UNSUPPORTED  (target: WRAPPER)   # Raw DVB satellite/terrestrial transport stream
+.vob                  : UNSUPPORTED  (target: WRAPPER)   # DVD Video Object (pairs with .ifo / .bup)
+.ifo                  : UNSUPPORTED  (target: WRAPPER)   # DVD navigation metadata (pairs with .vob)
+
+--- Elementary Video Bitstreams & Pro/Archive Containers ---
+.mp4                  : UNSUPPORTED  (target: NATIVE)    # Universal MPEG-4 container (H.264, HEVC, AV1)
+.mkv                  : UNSUPPORTED  (target: NATIVE)    # Matroska container (multi-audio + multi-subs + chapters)
+.webm                 : UNSUPPORTED  (target: BETA)      # Open WebM container (VP8/VP9/AV1 + Opus/Vorbis)
+.mov                  : UNSUPPORTED  (target: WRAPPER)   # QuickTime / ProRes container
+.mxf                  : UNSUPPORTED  (target: WRAPPER)   # Material Exchange Format (broadcast TV / cinema master)
+.nut                  : UNSUPPORTED  (target: WRAPPER)   # FFmpeg open lossless container
+.y4m                  : UNSUPPORTED  (target: WRAPPER)   # YUV4MPEG2 uncompressed raw video stream
+.ivf                  : UNSUPPORTED  (target: NATIVE)    # Indeo / AV1 / VP9 raw frame container
+.h264 / .264          : UNSUPPORTED  (target: WRAPPER)   # Raw AVC Annex-B bitstream
+.h265 / .265 / .hevc  : UNSUPPORTED  (target: WRAPPER)   # Raw HEVC bitstream
+.av1 / .obu           : UNSUPPORTED  (target: NATIVE)    # Raw AV1 Open Bitstream Units
+.ogv                  : UNSUPPORTED  (target: WRAPPER)   # Ogg Theora video
+.flv                  : UNSUPPORTED  (target: WRAPPER)   # Legacy Flash Video stream
+.avi                  : UNSUPPORTED  (target: WRAPPER)   # Legacy Audio Video Interleave
+.wmv                  : UNSUPPORTED  (target: WRAPPER)   # Windows Media Video (unencrypted only)
+.3gp / .3g2           : UNSUPPORTED  (target: WRAPPER)   # Mobile 3GPP / 3GPP2 container
+
+--- Blocked Video / DRM ---
+DRM streams           : NO           # Widevine, FairPlay, PlayReady, CENC, Marlin, ClearKey-restricted
+
+================================================================================
+2. AUDIO, MULTI-TRACK & SPATIAL / BROADCAST SOUND
+================================================================================
+.aac                  : UNSUPPORTED  (target: NATIVE)    # Advanced Audio Coding raw/ADTS stream
+.adts                 : UNSUPPORTED  (target: NATIVE)    # Audio Data Transport Stream (HLS audio chunk)
+.m4a                  : UNSUPPORTED  (target: NATIVE)    # MPEG-4 Audio (remuxed from HLS/DASH without re-encoding)
+.m4b                  : UNSUPPORTED  (target: NATIVE)    # Audiobook MPEG-4 with chapter markers
+.cmfa                 : UNSUPPORTED  (target: NATIVE)    # CMAF audio track fragment (pairs with .cmfv)
+.isma                 : UNSUPPORTED  (target: PRE-BETA)  # Smooth Streaming audio fragment (pairs with .ismv)
+.opus                 : UNSUPPORTED  (target: NATIVE)    # Open low-latency high-efficiency audio
+.ogg / .oga           : UNSUPPORTED  (target: NATIVE)    # Ogg Vorbis / Ogg Audio
+.flac                 : UNSUPPORTED  (target: NATIVE)    # Free Lossless Audio Codec
+.wav                  : UNSUPPORTED  (target: WRAPPER)   # Uncompressed PCM Waveform
+.bwf                  : UNSUPPORTED  (target: WRAPPER)   # Broadcast Wave Format (with SMPTE timecode)
+.aiff / .aif          : UNSUPPORTED  (target: WRAPPER)   # Apple uncompressed audio
+.caf                  : UNSUPPORTED  (target: WRAPPER)   # Core Audio Format (no 4GB limit)
+.mp3                  : UNSUPPORTED  (target: WRAPPER)   # MPEG-1 Audio Layer III
+.mp2                  : UNSUPPORTED  (target: WRAPPER)   # MPEG-1 Audio Layer II (DAB radio / DVB broadcast)
+.ac3                  : UNSUPPORTED  (target: WRAPPER)   # Dolby Digital 5.1 bitstream
+.eac3 / .ec3          : UNSUPPORTED  (target: WRAPPER)   # Dolby Digital Plus bitstream
+.dts / .dtshd         : UNSUPPORTED  (target: WRAPPER)   # Digital Theater Systems surround bitstream
+.mka                  : UNSUPPORTED  (target: NATIVE)    # Matroska Audio-only container (multi-language tracks)
+.weba                 : UNSUPPORTED  (target: BETA)      # WebM Audio-only stream
+.wv                   : UNSUPPORTED  (target: WRAPPER)   # WavPack hybrid lossless
+.ape                  : UNSUPPORTED  (target: WRAPPER)   # Monkey's Audio lossless
+.alac                 : UNSUPPORTED  (target: WRAPPER)   # Apple Lossless Audio Codec
+.amr / .awb           : UNSUPPORTED  (target: WRAPPER)   # Adaptive Multi-Rate voice recording
+.spx                  : UNSUPPORTED  (target: WRAPPER)   # Speex open voice codec
+.mid / .midi          : UNSUPPORTED  (target: PRE-BETA)  # Musical Instrument Digital Interface sequence
+
+================================================================================
+3. SUBTITLES, CAPTIONS & TIMED METADATA (Paired with Video/Audio)
+================================================================================
+.vtt                  : UNSUPPORTED  (target: NATIVE)    # WebVTT (pairs with .m3u8 HLS)
+.srt                  : UNSUPPORTED  (target: NATIVE)    # SubRip universal subtitle
+.ttml                 : UNSUPPORTED  (target: BETA)      # Timed Text Markup Language XML (pairs with .mpd DASH)
+.dfxp                 : UNSUPPORTED  (target: BETA)      # Distribution Format Exchange Profile (legacy TTML)
+.cmft                 : UNSUPPORTED  (target: BETA)      # CMAF timed text / subtitle fragment (pairs with .cmfv)
+.ass                  : UNSUPPORTED  (target: WRAPPER)   # Advanced SubStation Alpha (styled subtitles)
+.ssa                  : UNSUPPORTED  (target: WRAPPER)   # SubStation Alpha
+.sub                  : UNSUPPORTED  (target: WRAPPER)   # MicroDVD / VobSub subtitle (often paired with .idx)
+.idx                  : UNSUPPORTED  (target: WRAPPER)   # VobSub index file (pairs with .sub)
+.sbv                  : UNSUPPORTED  (target: NATIVE)    # YouTube SubViewer format
+.scc                  : UNSUPPORTED  (target: PRE-BETA)  # Scenarist Closed Caption (CEA-608 broadcast)
+.mcc                  : UNSUPPORTED  (target: PRE-BETA)  # MacCaption (CEA-708 HD broadcast)
+.stl                  : UNSUPPORTED  (target: PRE-BETA)  # EBU-STL European broadcast subtitle standard
+.ebu-tt / .xml        : UNSUPPORTED  (target: BETA)      # EBU Timed Text XML
+.smi / .sami          : UNSUPPORTED  (target: WRAPPER)   # Synchronized Accessible Media Interchange
+.lrc                  : UNSUPPORTED  (target: PRE-BETA)  # Synchronized lyrics / timestamps
+.chapters.txt / .chp  : UNSUPPORTED  (target: NATIVE)    # Chapter timestamp sidecar (pairs with .mkv / .mp4)
+
+================================================================================
+4. DEEP-ZOOM ARCHIVES, MAPS, GIS & SCIENTIFIC DATA (Paired Tiles + Indexes)
+================================================================================
+--- Museum, Library & Heritage Deep-Zoom ---
+manifest.json (IIIF)  : UNSUPPORTED  (target: BETA)      # IIIF Presentation API v2/v3 (pairs with info.json + tiles)
+info.json (IIIF)      : UNSUPPORTED  (target: BETA)      # IIIF Image API tile pyramid descriptor
+.dzi                  : UNSUPPORTED  (target: PRE-BETA)  # Deep Zoom Image XML (pairs with _files/ tile folders)
+.zif                  : UNSUPPORTED  (target: PRE-BETA)  # Zoomable Image Format (single-file BigTIFF pyramid)
+.svs                  : UNSUPPORTED  (target: PRE-BETA)  # Aperio tiled pyramidal TIFF (microscopy / archives)
+.ndpi                 : UNSUPPORTED  (target: PRE-BETA)  # Hamamatsu whole-slide pyramidal image
+.jp2 / .jpx / .j2k    : UNSUPPORTED  (target: BETA)      # JPEG 2000 (standard used by BAnQ, Gallica, Library of Congress)
+.djvu / .djv          : UNSUPPORTED  (target: WRAPPER)   # DjVu scanned book/document archive (pairs with .djbz)
+.alto.xml             : UNSUPPORTED  (target: BETA)      # ALTO OCR layout XML (pairs with .jp2 / .tif / .pdf)
+.hocr                 : UNSUPPORTED  (target: BETA)      # HTML OCR coordinate sidecar (pairs with page images)
+.mets.xml             : UNSUPPORTED  (target: BETA)      # METS archival structural map (pairs with ALTO + images)
+
+--- Geospatial, Cartography & Earth Observation ---
+.pbf                  : UNSUPPORTED  (target: PRE-BETA)  # Protocolbuffer Binary Format vector map tile (pairs with style.json)
+.mvt                  : UNSUPPORTED  (target: PRE-BETA)  # Mapbox Vector Tile (pairs with tilejson.json)
+.pmtiles              : UNSUPPORTED  (target: NATIVE)    # Cloud-native single-file map tile archive (serverless)
+.mbtiles              : UNSUPPORTED  (target: NATIVE)    # SQLite-based map tile archive
+.tif / .tiff          : UNSUPPORTED  (target: BETA)      # Tagged Image File Format (pairs with .tfw world file)
+.tfw                  : UNSUPPORTED  (target: BETA)      # TIFF World File georeferencing sidecar (pairs with .tif)
+.geotiff / .cog       : UNSUPPORTED  (target: BETA)      # Cloud Optimized GeoTIFF satellite/orthophoto raster
+.jpw / .jgw           : UNSUPPORTED  (target: BETA)      # JPEG2000 / JPEG World File (pairs with .jp2 / .jpg)
+.gpx                  : UNSUPPORTED  (target: NATIVE)    # GPS Exchange Format tracks/waypoints
+.kml / .kmz           : UNSUPPORTED  (target: NATIVE)    # Keyhole Markup Language geospatial layer
+.geojson              : UNSUPPORTED  (target: NATIVE)    # Geographic JSON vector features
+.shp                  : UNSUPPORTED  (target: PRE-BETA)  # ESRI Shapefile geometry (MUST pair with .shx + .dbf + .prj)
+.shx                  : UNSUPPORTED  (target: PRE-BETA)  # Shapefile spatial index (paired with .shp)
+.dbf                  : UNSUPPORTED  (target: PRE-BETA)  # Shapefile attribute table (paired with .shp)
+.prj                  : UNSUPPORTED  (target: PRE-BETA)  # Shapefile coordinate projection (paired with .shp)
+.gpkg                 : UNSUPPORTED  (target: PRE-BETA)  # OGC GeoPackage open geospatial database
+.las / .laz           : UNSUPPORTED  (target: PRE-BETA)  # LiDAR point cloud (raw / compressed)
+.nc / .hdf5 / .h5     : UNSUPPORTED  (target: PRE-BETA)  # NetCDF / Hierarchical Data Format (Copernicus / climate data)
+.grib / .grib2        : UNSUPPORTED  (target: PRE-BETA)  # GRIdded Binary meteorological model data
+
+--- High-Res Stitched Images & Compiled Documents ---
+.png                  : UNSUPPORTED  (target: NATIVE)    # Lossless Portable Network Graphics
+.jpg / .jpeg          : UNSUPPORTED  (target: NATIVE)    # Joint Photographic Experts Group
+.webp                 : UNSUPPORTED  (target: NATIVE)    # Modern lossless/lossy web image
+.avif                 : UNSUPPORTED  (target: BETA)      # AV1 Image File Format
+.jxl                  : UNSUPPORTED  (target: PRE-BETA)  # JPEG XL next-gen lossless/lossy archive image
+.pdf                  : UNSUPPORTED  (target: BETA)      # Portable Document Format (multi-page stitched output)
+.pdfa                 : UNSUPPORTED  (target: BETA)      # PDF/A ISO archival standard
+.cbz                  : UNSUPPORTED  (target: NATIVE)    # Comic Book ZIP (ordered image sequence archive)
+.cbt                  : UNSUPPORTED  (target: NATIVE)    # Comic Book TAR (ordered image sequence archive)
+.epub                 : UNSUPPORTED  (target: PRE-BETA)  # Open eBook publication archive
+
+================================================================================
+5. WEB ARCHIVES, CONTAINERS, CRYPTOGRAPHIC PROOFS & METADATA
+================================================================================
+--- Web & Forensic Archiving ---
+.wacz                 : UNSUPPORTED  (target: PRE-BETA)  # Web Archive Collection Zipped (pairs with .cdxj + datapackage.json)
+.warc                 : UNSUPPORTED  (target: PRE-BETA)  # ISO 28500 Web ARChive raw HTTP capture (pairs with .cdx)
+.warc.gz              : UNSUPPORTED  (target: PRE-BETA)  # Gzipped Web ARChive stream
+.cdx / .cdxj          : UNSUPPORTED  (target: PRE-BETA)  # Capture/Index sidecar (pairs with .warc / .wacz)
+.har                  : UNSUPPORTED  (target: BETA)      # HTTP Archive network capture JSON
+.mhtml / .mht         : UNSUPPORTED  (target: BETA)      # MIME HTML single-file web snapshot
+
+--- Packaging & Compression ---
+.zip                  : UNSUPPORTED  (target: NATIVE)    # Standard ZIP archive
+.tar                  : UNSUPPORTED  (target: NATIVE)    # POSIX Tape Archive
+.tar.gz / .tgz        : UNSUPPORTED  (target: NATIVE)    # Gzipped tarball
+.tar.zst / .tzst      : UNSUPPORTED  (target: BETA)      # Zstandard high-speed compressed archive
+.tar.xz / .txz        : UNSUPPORTED  (target: NATIVE)    # LZMA2 high-ratio archive
+.7z                   : UNSUPPORTED  (target: WRAPPER)   # 7-Zip LZMA archive
+.parquet              : UNSUPPORTED  (target: PRE-BETA)  # Apache Parquet columnar dataset
+.csv / .tsv           : UNSUPPORTED  (target: NATIVE)    # Tabular open data
+
+--- Integrity Proofs, Signatures & Sidecar Metadata ---
+.sha256               : UNSUPPORTED  (target: NATIVE)    # SHA-256 checksum sidecar (pairs with every output file)
+.sha512               : UNSUPPORTED  (target: NATIVE)    # SHA-512 checksum sidecar
+.blake3 / .b3         : UNSUPPORTED  (target: NATIVE)    # BLAKE3 ultra-fast cryptographic hash (Rust fast_fetcher)
+.json                 : UNSUPPORTED  (target: NATIVE)    # UTC timestamped provenance & integrity manifest
+.asc / .sig / .gpg    : UNSUPPORTED  (target: WRAPPER)   # OpenPGP detached cryptographic signature
+.ots                  : UNSUPPORTED  (target: PRE-BETA)  # OpenTimestamps blockchain-anchored proof
+.nfo                  : UNSUPPORTED  (target: WRAPPER)   # Media library sidecar XML (Kodi / Jellyfin)
+.xmp                  : UNSUPPORTED  (target: PRE-BETA)  # Extensible Metadata Platform sidecar (pairs with .tif/.pdf/.mp4)
+.cue                  : UNSUPPORTED  (target: NATIVE)    # Cue sheet track index (pairs with .flac / .wav / .bin)
+.eml / .mbox          : UNSUPPORTED  (target: PRE-BETA)  # RFC 5322 email archival format
+
+--- Blocked / Never Supported ---
+.exe / .dll / .so     : NO           # Executable binaries blocked by core/guard.py
+.dmg / .pkg / .msi    : NO           # OS installers blocked by core/guard.py
+.bat / .ps1 / .sh     : NO           # Remote scripts never executed or stitched
