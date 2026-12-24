@@ -268,6 +268,7 @@ class UIRequestHandler(BaseHTTPRequestHandler):
             "overwrite",
             "tool",
             "receipt",
+            "cookie_file",
         }
         unknown = set(payload) - allowed
         if unknown:
@@ -284,10 +285,14 @@ class UIRequestHandler(BaseHTTPRequestHandler):
         ):
             raise ValueError("The 'output_dir' field must be a valid local directory.")
 
-        for key in ("output_name", "skill", "language", "variant", "tool"):
+        for key in ("output_name", "skill", "language", "variant", "tool", "cookie_file"):
             value = payload.get(key)
             if value is not None and (not isinstance(value, str) or not value.strip()):
                 raise ValueError(f"The '{key}' field must be a non-empty string or null.")
+        if payload.get("cookie_file") is not None and any(
+            char in payload["cookie_file"] for char in ("\x00", "\r", "\n")
+        ):
+            raise ValueError("The 'cookie_file' field must be a valid local path.")
         if payload.get("output_name") is not None:
             # Validate the path shape now; the selected skill adds its extension.
             validate_output_name(payload["output_name"], "")

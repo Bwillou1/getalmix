@@ -100,15 +100,15 @@
 
     <section class="hero">
       <h2>Assemble without detours.</h2>
-      <p>Open streams and archives, assembled on your machine with a verifiable SHA-256 fingerprint.</p>
+      <p>Open and authorized streams and archives, assembled on your machine with a verifiable SHA-256 fingerprint.</p>
     </section>
 
     <section id="consent-panel" class="panel" aria-labelledby="consent-title">
       <h2 id="consent-title">Responsible use required</h2>
       <p>Before the first assembly, confirm that you will use getalmix only for content you have the right to access and reuse.</p>
       <ul>
-        <li>You are responsible for copyright and source terms.</li>
-        <li>Do not bypass DRM, encryption, or authentication.</li>
+        <li>You are responsible for copyright, source terms, and use of your own cookies.</li>
+        <li>Use only content and sessions you are authorized to access; never bypass DRM, encryption, or access controls.</li>
       </ul>
       <label class="check"><input id="accept-terms" type="checkbox"> I accept the responsible-use terms</label>
       <button id="accept-terms-button" type="button" disabled>Accept and continue</button>
@@ -122,6 +122,12 @@
           <label for="url">Stream or playlist URL
             <input id="url" name="url" type="url" required spellcheck="false" autocomplete="off" placeholder="https://example.org/playlist.m3u8">
           </label>
+        </div>
+        <div class="field">
+          <label for="cookie-file">Browser cookies (local Netscape file, optional)
+            <input id="cookie-file" name="cookie_file" type="text" spellcheck="false" autocomplete="off" placeholder="/path/to/cookies.txt">
+          </label>
+          <p class="hint">Use only your own authorized session. Cookie contents are never written to receipts.</p>
         </div>
         <div class="grid">
           <div class="field">

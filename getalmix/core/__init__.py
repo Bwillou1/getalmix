@@ -1,5 +1,6 @@
-"""Core engine: guard, consent, registry, verifier."""
+"""Core engine: guard, cookies, consent, registry, verifier."""
 
+from getalmix.core.cookies import load_cookie_jar, validate_cookie_file
 from getalmix.core.consent import (
     ConsentRequiredError,
     ensure_cli_consent,
@@ -31,6 +32,8 @@ __all__ = [
     "validate_timeout",
     "check_playlist_content",
     "check_technical_content",
+    "load_cookie_jar",
+    "validate_cookie_file",
     "ConsentRequiredError",
     "ensure_cli_consent",
     "has_consent",

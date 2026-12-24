@@ -106,6 +106,25 @@ class CLITests(unittest.TestCase):
                 self.assertEqual(code, 0)
                 self.assertEqual(json.loads(stdout)["sha256"], "abc")
 
+    def test_cookie_file_option_is_forwarded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cookie_file = Path(directory) / "cookies.txt"
+            cookie_file.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
+            with patch.dict("os.environ", {"GETALMIX_CONFIG_DIR": directory}), patch(
+                "getalmix.cli.assemble",
+                return_value={"output": "/tmp/result.ts", "sha256": "abc"},
+            ) as assemble, patch("sys.stdin.isatty", return_value=False):
+                code, _, error = self.run_cli(
+                    [
+                        "https://example.org/video",
+                        "--accept-terms",
+                        "--cookie-file",
+                        str(cookie_file),
+                    ]
+                )
+            self.assertEqual(code, 0, error)
+            self.assertEqual(assemble.call_args.kwargs["cookie_file"], str(cookie_file))
+
 
 if __name__ == "__main__":
     unittest.main()

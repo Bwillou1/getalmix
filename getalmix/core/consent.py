@@ -14,13 +14,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
-TERMS_VERSION = "1"
+TERMS_VERSION = "2"
 _INTERFACES = {"cli", "ui"}
 _TERMS_SCHEMA = "getalmix.consent.v1"
 TERMS_PROMPT = (
-    "getalmix is only for content you have the right to access and reuse.\n"
-    "You are responsible for copyright and source terms. Do not bypass DRM, "
-    "encryption, or authentication. See DISCLAIMER.md and ETHICS.md."
+    "getalmix is only for content you own or are authorized to access and reuse.\n"
+    "You are responsible for copyright, source terms, privacy, and use of your cookies. "
+    "Use only your own authorized sessions; cookie import does not bypass DRM or encryption. "
+    "See DISCLAIMER.md and ETHICS.md."
 )
 
 

@@ -2,7 +2,13 @@
 
 ## Responsible use
 
-getalmix is intended for open, public-domain, owned, or expressly permitted content. Users must respect copyright, privacy, source terms, and applicable law. Do not use the tool to bypass DRM, encryption, authentication, or access controls.
+getalmix is intended for open, public-domain, owned, or expressly permitted content, including private or subscription content accessed with your own valid session. Users must respect copyright, privacy, source terms, cookie security, and applicable law. Do not use someone else's cookies or bypass DRM, encryption, authentication, or access controls.
+
+## Cookies and authorized sessions
+
+The optional cookie import accepts only a local Netscape file explicitly supplied by the user. Use your own valid cookies and only for content and subscriptions you are authorized to access and reuse. Do not extract browser profiles automatically, share session cookies, or use the import to circumvent a platform's access controls. Cookie import does not decrypt content or bypass DRM or encryption; encrypted HLS remains unsupported by the native downloader.
+
+You remain responsible for copyright, privacy, source terms, and the security of your cookies. Cookie values are not intentional parts of receipts or logs; keep the source file private and delete it when no longer needed.
 
 Technical safeguards are neutral and best-effort. They are not a substitute for rights clearance, legal advice, or user judgment.
 

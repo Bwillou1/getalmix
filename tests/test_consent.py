@@ -25,7 +25,7 @@ class ConsentTests(unittest.TestCase):
             self.assertTrue(payload["accepted"])
             self.assertTrue(payload["accepted_at"].endswith("Z"))
 
-            payload["terms_version"] = "outdated"
+            payload["terms_version"] = "1"
             path.write_text(json.dumps(payload), encoding="utf-8")
             self.assertFalse(has_consent("cli", config_dir=directory))
 

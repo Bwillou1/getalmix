@@ -28,6 +28,13 @@ def _assemble_parser() -> argparse.ArgumentParser:
     parser.add_argument("--language", help="HLS audio track language (e.g. fr)")
     parser.add_argument("--variant", help="HLS variant: index, URI, or BANDWIDTH")
     parser.add_argument("--tool", choices=("ffmpeg", "yt-dlp", "streamlink"), help="External tool to use")
+    parser.add_argument(
+        "--cookies",
+        "--cookie-file",
+        dest="cookie_file",
+        metavar="FILE",
+        help="Netscape cookie file for an authorized authenticated download",
+    )
     parser.add_argument("--timeout", type=float, default=30.0, help="Timeout in seconds (default: 30)")
     parser.add_argument("--overwrite", action="store_true", help="Replace an existing output")
     parser.add_argument("--no-receipt", action="store_true", help="Do not write the JSON receipt")
@@ -133,6 +140,7 @@ def _assemble(arguments: Sequence[str]) -> int:
         overwrite=args.overwrite,
         tool=args.tool,
         receipt=not args.no_receipt,
+        cookie_file=args.cookie_file,
     )
     if args.json_output:
         print(json.dumps(result, ensure_ascii=False, indent=2))

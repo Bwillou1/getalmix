@@ -46,6 +46,7 @@ class UITests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"getalmix", data)
         self.assertIn(b'/app.js', data)
+        self.assertIn(b'cookie-file', data)
         self.assertNotIn(b"<script>", data)
         self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
         self.assertNotIn("script-src 'self' 'unsafe-inline'", headers["Content-Security-Policy"])
@@ -135,11 +136,16 @@ class UITests(unittest.TestCase):
 
     def test_valid_job_is_accepted_and_completes_after_consent(self):
         self.accept_terms()
-        body = json.dumps({"url": "https://example.org/media.m3u8"}).encode()
+        body = json.dumps(
+            {
+                "url": "https://example.org/media.m3u8",
+                "cookie_file": "/tmp/getalmix-test-cookies.txt",
+            }
+        ).encode()
         with patch(
             "getalmix.ui.server.assemble",
             return_value={"output": "/tmp/getalmix-test.ts", "sha256": "abc123"},
-        ):
+        ) as assemble:
             status, data, _ = self.request("POST", "/api/assemble", body)
             self.assertEqual(status, 202)
             job_id = json.loads(data)["id"]
@@ -154,6 +160,9 @@ class UITests(unittest.TestCase):
             else:
                 self.fail("The local job did not complete")
             self.assertEqual(job["result"]["output"], "/tmp/getalmix-test.ts")
+            self.assertEqual(
+                assemble.call_args.kwargs["cookie_file"], "/tmp/getalmix-test-cookies.txt"
+            )
 
     def test_public_bind_address_is_refused(self):
         with self.assertRaises(ValueError):

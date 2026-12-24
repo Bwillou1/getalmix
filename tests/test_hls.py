@@ -28,6 +28,11 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
             self.send_header("Location", "file:///tmp/getalmix-must-not-be-read")
             self.end_headers()
             return
+        if self.path.startswith("/private/") and self.headers.get("Cookie") != "session=secret-value":
+            self.send_response(401)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         super().do_GET()
 
 
@@ -139,6 +144,37 @@ class HLSIntegrationTests(unittest.TestCase):
         )
         with self.assertRaises(RuntimeError):
             assemble(self.base + "/live.m3u8", output_dir=self.root / "output")
+
+    def test_authenticated_private_hls_uses_cookies_without_receipt_leaks(self):
+        private = self.site / "private"
+        private.mkdir()
+        (private / "one.ts").write_bytes(b"first-")
+        (private / "two.ts").write_bytes(b"second")
+        (private / "media.m3u8").write_text(
+            "#EXTM3U\n#EXTINF:4,\none.ts\n#EXTINF:4,\ntwo.ts\n#EXT-X-ENDLIST\n",
+            encoding="utf-8",
+        )
+        with self.assertRaises(RuntimeError):
+            assemble(
+                self.base + "/private/media.m3u8",
+                output_dir=self.root / "unauthorized",
+            )
+
+        cookie_file = self.root / "cookies.txt"
+        cookie_file.write_text(
+            "# Netscape HTTP Cookie File\n"
+            "127.0.0.1\tFALSE\t/\tFALSE\t0\tsession\tsecret-value\n",
+            encoding="utf-8",
+        )
+        result = assemble(
+            self.base + "/private/media.m3u8",
+            output_dir=self.root / "authenticated",
+            cookie_file=cookie_file,
+        )
+        self.assertEqual(Path(result["output"]).read_bytes(), b"first-second")
+        serialized = json.dumps(result) + Path(result["receipt"]).read_text(encoding="utf-8")
+        self.assertNotIn("secret-value", serialized)
+        self.assertNotIn(str(cookie_file), serialized)
 
     def test_redirect_to_non_http_scheme_is_rejected(self):
         with self.assertRaises(GuardError):

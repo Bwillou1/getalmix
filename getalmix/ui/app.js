@@ -140,7 +140,8 @@ form.addEventListener('submit', async (event) => {
     output_name: document.querySelector('#output-name').value || null,
     language: document.querySelector('#language').value || null,
     skill: document.querySelector('#skill').value || null,
-    overwrite: document.querySelector('#overwrite').checked
+    overwrite: document.querySelector('#overwrite').checked,
+    cookie_file: document.querySelector('#cookie-file').value || null
   };
   submit.disabled = true;
   jobPanel.hidden = false;

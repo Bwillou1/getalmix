@@ -24,6 +24,8 @@ def _invoke_skill(skill: Any, url: str, options: dict[str, Any]) -> dict[str, An
         parameter.kind == inspect.Parameter.VAR_KEYWORD
         for parameter in signature.parameters.values()
     ):
+        if options.get("cookie_file") is not None and "cookie_file" not in signature.parameters:
+            raise ValueError(f"Skill {skill.name} does not support cookie import.")
         options = {key: value for key, value in options.items() if key in signature.parameters}
     result = function(url, **options)
     if not isinstance(result, dict):
@@ -43,6 +45,7 @@ def assemble(
     overwrite: bool = False,
     tool: str | None = None,
     receipt: bool = True,
+    cookie_file: str | os.PathLike[str] | None = None,
 ) -> dict[str, Any]:
     """Assemble a URL, verify the result and optionally write its receipt."""
 
@@ -58,6 +61,7 @@ def assemble(
         "timeout": timeout,
         "overwrite": overwrite,
         "tool": tool,
+        "cookie_file": cookie_file,
     }
     result = _invoke_skill(selected, url, options)
     if "output" not in result:
