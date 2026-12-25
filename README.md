@@ -7,7 +7,7 @@ getalmix is the local-first video archiver: paste any authorized stream URL and 
 [![CI](https://github.com/Bwillou1/getalmix/actions/workflows/ci.yml/badge.svg)](https://github.com/Bwillou1/getalmix/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-green)](LICENSE)
-[![tests](https://img.shields.io/badge/tests-5%20passed-brightgreen)](#development)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/Bwillou1/getalmix)
 
 ![getalmix magic command and verification card](docs/demo.svg)
 
