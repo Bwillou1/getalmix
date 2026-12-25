@@ -183,10 +183,8 @@ def enhance_video(
     if not (0.0 <= sharpness <= 2.0):
         raise ValueError("sharpness must be between 0.0 and 2.0")
 
-    ffmpeg_bin = shutil.which("ffmpeg")
-    if ffmpeg_bin is None:
-        raise RuntimeError("ffmpeg is required for audio cleanup and muxing.")
-
+    # Resolve and validate paths before requiring any external tool so pure
+    # input errors stay fast and testable on machines without FFmpeg.
     ext = ".mov" if codec == "prores" else ".mp4"
     if output_path is None:
         dst = src.with_name(f"{src.stem}_enhanced{ext}")
@@ -197,6 +195,10 @@ def enhance_video(
         raise ValueError(f"Input and output paths must differ: {dst}")
     if dst.exists() and not overwrite:
         raise FileExistsError(f"Output already exists (pass --overwrite): {dst}")
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin is None:
+        raise RuntimeError("ffmpeg is required for audio cleanup and muxing.")
     dst.parent.mkdir(parents=True, exist_ok=True)
 
     use_metal = backend == "metal" or (backend == "auto" and is_metal_available())

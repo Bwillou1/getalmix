@@ -57,7 +57,58 @@ class CLITests(unittest.TestCase):
             output = Path(directory) / "movie.ts"
             output.write_bytes(b"data")
             code, _, _ = self.run_cli(["verify", str(output), "0" * 64])
+            self.assertEqual(code, 1)
+
+    def test_verify_prints_provenance_card_on_tty(self):
+        class TTYBuffer(io.StringIO):
+            def isatty(self):
+                return True
+
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "movie.ts"
+            payload = b"card payload"
+            output.write_bytes(payload)
+            digest = hashlib.sha256(payload).hexdigest()
+            receipt_path_for(output).write_text(
+                json.dumps({"sha256": digest, "created_at": "2026-12-25T00:00:00Z"}),
+                encoding="utf-8",
+            )
+            stdout = TTYBuffer()
+            stderr = io.StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                code = main(["verify", str(output)])
+            text = stdout.getvalue()
+        self.assertEqual(code, 0, stderr.getvalue())
+        self.assertIn("getalmix verify", text)
+        self.assertIn("AUTHENTIC", text)
+        self.assertIn(digest, text)
+        self.assertIn("2026-12-25T00:00:00Z", text)
+
+    def test_verify_card_reports_mismatch_with_failure_exit(self):
+        class TTYBuffer(io.StringIO):
+            def isatty(self):
+                return True
+
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "movie.ts"
+            output.write_bytes(b"data")
+            stdout = TTYBuffer()
+            with redirect_stdout(stdout), redirect_stderr(io.StringIO()):
+                code = main(["verify", str(output), "0" * 64])
+            text = stdout.getvalue()
         self.assertEqual(code, 1)
+        self.assertIn("MISMATCH", text)
+
+    def test_verify_keeps_plain_output_for_pipes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "movie.ts"
+            payload = b"plain payload"
+            output.write_bytes(payload)
+            digest = hashlib.sha256(payload).hexdigest()
+            code, stdout, _ = self.run_cli(["verify", str(output), digest])
+        self.assertEqual(code, 0)
+        self.assertIn(f"OK : {output}", stdout)
+        self.assertIn(digest, stdout)
 
     def test_first_assembly_requires_explicit_consent(self):
         with tempfile.TemporaryDirectory() as directory:

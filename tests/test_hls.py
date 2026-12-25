@@ -224,6 +224,82 @@ class HLSIntegrationTests(unittest.TestCase):
             )
         self.assertEqual(output.read_bytes(), b"keep me")
 
+    def test_sequential_workers_produce_identical_bytes(self):
+        result = assemble(
+            self.base + "/media.m3u8",
+            output_dir=self.root / "sequential",
+            output_name="demo.ts",
+            workers=1,
+        )
+        self.assertEqual(Path(result["output"]).read_bytes(), b"first-second")
+
+    def test_parallel_workers_download_every_segment_in_order(self):
+        # Six segments so the pool has real work to schedule.
+        segments = [f"seg{i}.ts" for i in range(6)]
+        for index, name in enumerate(segments):
+            (self.site / name).write_bytes(f"part-{index};".encode())
+        (self.site / "many.m3u8").write_text(
+            "#EXTM3U\n"
+            + "".join(f"#EXTINF:1,\n{name}\n" for name in segments)
+            + "#EXT-X-ENDLIST\n",
+            encoding="utf-8",
+        )
+        result = assemble(
+            self.base + "/many.m3u8",
+            output_dir=self.root / "parallel",
+            output_name="many.ts",
+            workers=8,
+        )
+        expected = "".join(f"part-{index};" for index in range(6)).encode()
+        self.assertEqual(Path(result["output"]).read_bytes(), expected)
+
+    def test_transient_segment_failure_is_retried(self):
+        state = {"attempts": 0}
+
+        class FlakyHandler(QuietHandler):
+            def do_GET(self):
+                if self.path == "/flaky.ts":
+                    state["attempts"] += 1
+                    if state["attempts"] == 1:
+                        self.send_response(500)
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                super().do_GET()
+
+        (self.site / "flaky.ts").write_bytes(b"recovered")
+        (self.site / "flaky.m3u8").write_text(
+            "#EXTM3U\n#EXTINF:4,\nflaky.ts\n#EXT-X-ENDLIST\n",
+            encoding="utf-8",
+        )
+        handler = functools.partial(FlakyHandler, directory=str(self.site))
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            base = f"http://127.0.0.1:{server.server_port}"
+            result = assemble(
+                base + "/flaky.m3u8",
+                output_dir=self.root / "flaky",
+                output_name="out.ts",
+            )
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
+        self.assertEqual(state["attempts"], 2)
+        self.assertEqual(Path(result["output"]).read_bytes(), b"recovered")
+
+    def test_unauthorized_error_explains_cookie_import(self):
+        with self.assertRaises(RuntimeError) as context:
+            assemble(
+                self.base + "/private/media.m3u8",
+                output_dir=self.root / "denied",
+            )
+        message = str(context.exception)
+        self.assertIn("HTTP 401", message)
+        self.assertIn("--cookies", message)
+
 
 if __name__ == "__main__":
     unittest.main()

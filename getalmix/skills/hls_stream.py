@@ -8,20 +8,25 @@ used only to mux a separately selected audio track; argument lists and
 
 from __future__ import annotations
 
+import http.client
 import math
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from http.cookiejar import CookieJar
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urljoin, urlsplit
 
 from getalmix.core.cookies import load_cookie_jar
 from getalmix.core.http import (
+    DownloadError,
+    LockedCookieJar,
     _ValidatingRedirectHandler,
     fetch_text,
     open_url as _open_url,
@@ -34,6 +39,15 @@ from getalmix.core.guard import (
     validate_url,
 )
 from getalmix.core.pipeline import normalize_quality, quality_height
+from getalmix.core.progress import progress
+
+
+#: Transient segment failures are retried with exponential backoff.
+_SEGMENT_ATTEMPTS = 3
+_SEGMENT_BACKOFF = 0.25
+#: Parallel segment downloads are bounded so memory and sockets stay sane.
+_MAX_WORKERS = 32
+_CHUNK_SIZE = 1024 * 1024
 
 
 SKILL = {
@@ -287,22 +301,82 @@ def _range_header(segment: Segment, positions: dict[str, int]) -> str | None:
     return f"bytes={start}-{start + length - 1}"
 
 
-def _download_segment(
+class _SharedHandle:
+    """Per-attempt view of the shared output handle.
+
+    Every retry seeks back to the segment start and truncates any partial
+    write; ``close`` is a no-op so the shared handle survives attempts.
+    """
+
+    def __init__(self, handle: Any, offset: int) -> None:
+        self._handle = handle
+        self._offset = offset
+
+    def write(self, data: bytes) -> int:
+        self._handle.seek(self._offset)
+        written = self._handle.write(data)
+        self._offset += written
+        return written
+
+    def flush(self) -> None:
+        self._handle.flush()
+
+    def close(self) -> None:
+        pass
+
+
+def _stream_segment(
     segment: Segment,
-    handle: Any,
+    sink_factory: Callable[[], Any],
+    range_header: str | None,
     timeout: float,
-    positions: dict[str, int],
-    cookie_jar: CookieJar | None = None,
+    cookie_jar: Any = None,
+    on_bytes: Callable[[int], None] | None = None,
 ) -> None:
-    range_header = _range_header(segment, positions)
+    """Download one segment into a fresh sink, retrying transient failures.
+
+    ``sink_factory`` opens a new destination for every attempt so a failed
+    partial read never corrupts the output.  Only ``DownloadError`` values
+    marked retryable and socket-level errors are retried; guard violations
+    and permanent HTTP failures fail immediately.
+    """
+
     headers = {"Range": range_header} if range_header else None
-    with _open_url(segment.uri, timeout, headers, cookie_jar=cookie_jar) as response:
-        status = getattr(response, "status", None)
-        if range_header and status is not None and status != 206:
-            raise RuntimeError(
-                f"The server did not honor the byte range for {segment.uri}."
-            )
-        shutil.copyfileobj(response, handle, length=1024 * 1024)
+    for attempt in range(_SEGMENT_ATTEMPTS):
+        try:
+            with _open_url(segment.uri, timeout, headers, cookie_jar=cookie_jar) as response:
+                status = getattr(response, "status", None)
+                if range_header and status is not None and status != 206:
+                    raise RuntimeError(
+                        f"The server did not honor the byte range for {segment.uri}."
+                    )
+                copied = 0
+                handle = sink_factory()
+                try:
+                    while True:
+                        chunk = response.read(_CHUNK_SIZE)
+                        if not chunk:
+                            break
+                        handle.write(chunk)
+                        copied += len(chunk)
+                    handle.flush()
+                finally:
+                    handle.close()
+                if on_bytes is not None:
+                    on_bytes(copied)
+                return
+        except DownloadError as exc:
+            if not exc.retryable or attempt + 1 >= _SEGMENT_ATTEMPTS:
+                raise
+            time.sleep(_SEGMENT_BACKOFF * (2**attempt))
+        except (OSError, http.client.HTTPException) as exc:
+            if attempt + 1 >= _SEGMENT_ATTEMPTS:
+                raise RuntimeError(f"Unable to download {segment.uri}: {exc}") from exc
+            time.sleep(_SEGMENT_BACKOFF * (2**attempt))
+
+
+def _report_segment(byte_count: int) -> None:
+    progress.advance(1, byte_count)
 
 
 def _write_media(
@@ -312,30 +386,95 @@ def _write_media(
     timeout: float,
     overwrite: bool,
     cookie_jar: CookieJar | None = None,
+    workers: int = 8,
 ) -> list[str]:
-    """Concatenate a media playlist into *destination* atomically."""
+    """Concatenate a media playlist into *destination* atomically.
+
+    Byte-range offsets are resolved sequentially first (they depend on
+    playlist order), then segments download in parallel with retries.
+    With ``workers=1`` segments stream directly into the output in order.
+    """
 
     if destination.exists() and not overwrite:
         raise FileExistsError(f"File already exists: {destination}")
     destination.parent.mkdir(parents=True, exist_ok=True)
+    workers = max(1, min(int(workers), _MAX_WORKERS))
+
+    # Resolve byte-range offsets in playlist order before any download.
+    positions: dict[str, int] = {}
+    requests: list[tuple[Segment, str | None]] = []
+    if playlist.init_segment is not None:
+        requests.append(
+            (playlist.init_segment, _range_header(playlist.init_segment, positions))
+        )
+    for segment in playlist.segments:
+        requests.append((segment, _range_header(segment, positions)))
+
+    sources = [playlist.url] + [segment.uri for segment, _ in requests]
     descriptor, temporary_name = tempfile.mkstemp(
         prefix=".getalmix-", dir=str(destination.parent)
     )
     temporary = Path(temporary_name)
-    positions: dict[str, int] = {}
-    sources = [playlist.url]
+    progress.set_total(len(requests))
     try:
-        with os.fdopen(descriptor, "wb") as handle:
-            if playlist.init_segment:
-                sources.append(playlist.init_segment.uri)
-                _download_segment(
-                    playlist.init_segment, handle, timeout, positions, cookie_jar=cookie_jar
-                )
-            for segment in playlist.segments:
-                sources.append(segment.uri)
-                _download_segment(segment, handle, timeout, positions, cookie_jar=cookie_jar)
-            handle.flush()
-            os.fsync(handle.fileno())
+        if workers > 1 and len(requests) > 1:
+            # Parallel path: fetch into temp files, then concatenate strictly
+            # in playlist order so the byte stream stays deterministic.
+            with tempfile.TemporaryDirectory(
+                prefix=".getalmix-segments-", dir=str(destination.parent)
+            ) as segment_directory:
+                jar = LockedCookieJar(cookie_jar) if cookie_jar is not None else None
+                paths = [Path(segment_directory) / f"{index:06d}.seg" for index in range(len(requests))]
+
+                def fetch(index: int, items=requests, targets=paths, jar=jar) -> None:
+                    segment, range_header = items[index]
+                    target = targets[index]
+                    _stream_segment(
+                        segment,
+                        lambda path=target: path.open("wb"),
+                        range_header,
+                        timeout,
+                        jar,
+                        _report_segment,
+                    )
+
+                with ThreadPoolExecutor(max_workers=min(workers, len(requests))) as pool:
+                    futures = [pool.submit(fetch, index) for index in range(len(requests))]
+                    try:
+                        for future in as_completed(futures):
+                            future.result()
+                    except BaseException:
+                        for future in futures:
+                            future.cancel()
+                        raise
+                with os.fdopen(descriptor, "wb") as handle:
+                    for path in paths:
+                        with path.open("rb") as source:
+                            shutil.copyfileobj(source, handle, length=_CHUNK_SIZE)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+        else:
+            with os.fdopen(descriptor, "wb") as handle:
+                for segment, range_header in requests:
+                    start = handle.tell()
+
+                    def factory(target=handle, offset=start) -> Any:
+                        # A retry rewinds and truncates any partial write so
+                        # stale bytes can never leak into the output.
+                        target.seek(offset)
+                        target.truncate()
+                        return _SharedHandle(target, offset)
+
+                    _stream_segment(
+                        segment,
+                        factory,
+                        range_header,
+                        timeout,
+                        cookie_jar,
+                        _report_segment,
+                    )
+                handle.flush()
+                os.fsync(handle.fileno())
         if destination.exists() and not overwrite:
             raise FileExistsError(f"File already exists: {destination}")
         os.replace(temporary, destination)
@@ -469,9 +608,13 @@ def assemble(
     timeout: float = 30.0,
     overwrite: bool = False,
     cookie_file: str | os.PathLike[str] | None = None,
+    workers: int = 8,
     **_: Any,
 ) -> dict[str, Any]:
     """Download a complete HLS VOD playlist and return an assembly result.
+
+    Segments download in parallel (``workers``, bounded 1-32) with
+    per-segment retries for transient failures.
 
     A master playlist selects its highest-bandwidth variant by default.  When
     ``language`` is supplied, a separate audio rendition is downloaded and
@@ -540,6 +683,7 @@ def assemble(
             timeout=timeout,
             overwrite=overwrite,
             cookie_jar=cookie_jar,
+            workers=workers,
         )
     else:
         if not audio_track.uri:
@@ -561,6 +705,7 @@ def assemble(
                 timeout=timeout,
                 overwrite=True,
                 cookie_jar=cookie_jar,
+                workers=workers,
             )
             sources.extend(
                 _write_media(
@@ -569,6 +714,7 @@ def assemble(
                     timeout=timeout,
                     overwrite=True,
                     cookie_jar=cookie_jar,
+                    workers=workers,
                 )
             )
             mixed = temporary / ("mixed" + destination.suffix)

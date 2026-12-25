@@ -7,6 +7,7 @@ to a different origin.
 
 from __future__ import annotations
 
+import threading
 from http.cookiejar import CookieJar
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
@@ -17,6 +18,55 @@ from getalmix.core.guard import GuardError, validate_url
 
 _MAX_TEXT_BYTES = 8 * 1024 * 1024
 _USER_AGENT = "getalmix/0.1 (+native assembly)"
+
+_AUTH_HINT = (
+    "The source requires an authorized session. If this is your own session, "
+    "export cookies to a Netscape file and pass --cookies FILE."
+)
+
+
+class DownloadError(RuntimeError):
+    """A remote resource could not be downloaded.
+
+    ``retryable`` marks transient failures (network errors, timeouts, 5xx,
+    429) that segment downloads may retry.  ``status`` carries the HTTP
+    status when one exists.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: int | None = None,
+        retryable: bool = False,
+    ) -> None:
+        super().__init__(message)
+        self.status = status
+        self.retryable = retryable
+
+
+class LockedCookieJar:
+    """Serialize CookieJar access so parallel workers can share one jar.
+
+    ``HTTPCookieProcessor`` only calls ``add_cookie_header`` and
+    ``extract_cookies``; both are guarded so concurrent segment downloads
+    never mutate the jar mid-read.
+    """
+
+    def __init__(self, jar: CookieJar) -> None:
+        self._jar = jar
+        self._lock = threading.Lock()
+
+    def add_cookie_header(self, request) -> None:
+        with self._lock:
+            self._jar.add_cookie_header(request)
+
+    def extract_cookies(self, response, request) -> None:
+        with self._lock:
+            self._jar.extract_cookies(response, request)
+
+    def __getattr__(self, name: str):
+        return getattr(self._jar, name)
 
 
 def _origin(url: str) -> tuple[str, str, int | None]:
@@ -86,9 +136,19 @@ def open_url(
                 validate_url(urljoin(url, location))
             except GuardError as guard_exc:
                 raise GuardError("The redirect leads to a disallowed URL.") from guard_exc
-        raise RuntimeError(f"Unable to download {url}: {exc}") from exc
+        message = f"Unable to download {url}: HTTP {exc.code}"
+        if exc.code in {401, 403}:
+            message = f"{message}. {_AUTH_HINT}"
+        raise DownloadError(
+            message,
+            status=exc.code,
+            retryable=exc.code in {408, 425, 429} or 500 <= exc.code < 600,
+        ) from exc
     except (URLError, OSError) as exc:
-        raise RuntimeError(f"Unable to download {url}: {exc}") from exc
+        raise DownloadError(
+            f"Unable to download {url}: {exc}",
+            retryable=True,
+        ) from exc
     try:
         validate_url(response.geturl())
     except GuardError as exc:

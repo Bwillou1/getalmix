@@ -1,6 +1,15 @@
 # getalmix
 
-A modular, local-first CLI and Web UI engine for open and authorized streams, multi-language audio, IIIF image archives, and SHA-256 verified outputs—no servers.
+**One command. Every format. Cryptographic proof.**
+
+getalmix is the local-first video archiver: paste any authorized stream URL and it downloads the segments **in parallel with automatic retries**, remuxes to a **universally playable MP4** by default, shows a live progress bar, and writes a **SHA-256 receipt** proving exactly what you got — all on your machine, with no servers and no telemetry. It also archives IIIF deep-zoom image collections the same way.
+
+[![CI](https://github.com/Bwillou1/getalmix/actions/workflows/ci.yml/badge.svg)](https://github.com/Bwillou1/getalmix/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-green)](LICENSE)
+[![tests](https://img.shields.io/badge/tests-125%20passed-brightgreen)](#development)
+
+![getalmix magic command and verification card](docs/demo.svg)
 
 ## Install
 
@@ -12,38 +21,62 @@ python -m pip install .
 python -m pip install -e '.[dev]'
 ```
 
-The package exposes the `getalmix` command. FFmpeg, yt-dlp and Streamlink are optional local dependencies used by the external wrapper and the live-capture command.
+The package exposes the `getalmix` command. FFmpeg unlocks automatic MP4 remuxing and validation (without it, getalmix keeps the native output and tells you). yt-dlp and Streamlink are optional local dependencies used by the external wrapper and the live-capture command.
 
-## Quick start
+## The magic command
 
 ```bash
-# Detect a skill and assemble a URL
-getalmix "https://example.org/playlist.m3u8" -o ./output
+# Everything: best variant, parallel segments, universal MP4, SHA-256 receipt
+getalmix "https://example.org/master.m3u8" -o ~/Videos
 
-# Select a HLS variant and a separate audio rendition
+# Prove the file is exactly what was assembled
+getalmix verify ~/Videos/lecture.mp4
+```
+
+That's it. No FFmpeg incantations, no `ffmpeg -i ... -c copy -movflags ...`, no guessing which container plays where. The defaults do the right thing:
+
+- **`--format auto` (the default)** honors your output extension (`-o out.mkv` → MKV), otherwise picks MP4 when FFmpeg is available, and falls back to the native stream with a clear warning when it is not.
+- **`--workers 8`** downloads segments in parallel (1–32) and **retries transient failures** with exponential backoff — a flaky CDN no longer kills a 30-minute download.
+- **Live progress** shows segments, bytes, speed, and ETA; it disappears cleanly when the job ends.
+- **Cookies stay explicit**: `--cookies ./cookies.txt` with your own Netscape export; 401/403 errors tell you exactly that instead of dying mysteriously.
+
+```bash
+# Cut, pick quality, choose a container — still one command
 getalmix "https://example.org/master.m3u8" \
-  --variant 0 --language fr -o ./output
+  --quality 720p --lang fr --cut 00:00:10-00:01:30 \
+  -o ./lecture.mp4 --accept-terms
 
 # Authenticated download with your own Netscape cookie file
 getalmix "https://example.org/private.m3u8" --cookies ./cookies.txt -o ./output
 
-# List the containers in FORMATS.txt
-getalmix formats
-
-# Select a source quality, cut an interval, and remux to MP4
-getalmix "https://example.org/master.m3u8" \
-  --quality 720p --lang fr --cut 00:00:10-00:01:30 \
-  --format mp4 -o ./output --accept-terms
+# Select a HLS variant and a separate audio rendition
+getalmix "https://example.org/master.m3u8" --variant 0 --language fr -o ./output
 
 # Download images from an authorized IIIF Presentation manifest
-getalmix "https://example.org/iiif/manifest" --skill iiif_archive -o ./output
+getalmix "https://example.org/iiif/manifest" -o ./archive
+
+# List every output container
+getalmix formats
 
 # Start the loopback-only web interface on port 8080
 getalmix ui
-# Open http://127.0.0.1:8080
 ```
 
 Before the first assembly or capture, the CLI asks for explicit responsible-use confirmation. In a non-interactive script, review `DISCLAIMER.md` and `ETHICS.md`, then pass `--accept-terms`. `--interactive` explicitly requests the prompt; it does not remove the consent requirement. The web UI asks once and stores its consent locally; assembly is rejected until that confirmation is recorded.
+
+## Why not just FFmpeg or yt-dlp?
+
+| | getalmix | raw FFmpeg | yt-dlp |
+|---|---|---|---|
+| One command, sane defaults | ✅ | ❌ long, error-prone | ✅ |
+| Parallel segments + automatic retries | ✅ | ❌ manual | ✅ |
+| Universal MP4 picked automatically | ✅ | ❌ | usually |
+| SHA-256 receipt for every output | ✅ + `verify` card | ❌ | ❌ |
+| IIIF image archives | ✅ native | ❌ | ❌ |
+| Built-in responsible-use consent | ✅ | ❌ | ❌ |
+| Local-only, no telemetry, no servers | ✅ | ✅ | ✅ |
+
+getalmix is not a DRM buster and not a bypass tool: it assembles content you are authorized to reuse, and it says no when a playlist is encrypted.
 
 ## Local live HLS capture
 
@@ -123,7 +156,7 @@ getalmix-output.ts
 getalmix-output.ts.getalmix.json
 ```
 
-The receipt contains the source URLs, track metadata, UTC timestamp, byte size and SHA-256 digest. Use `getalmix verify FILE [SHA256]` to check a file against an explicit digest or its sidecar receipt. Receipts are local evidence, not a remote service.
+The receipt contains the source URLs, track metadata, UTC timestamp, byte size and SHA-256 digest. Use `getalmix verify FILE [SHA256]` to check a file against an explicit digest or its sidecar receipt: on a terminal it prints a provenance card (`✔ AUTHENTIC` / `✖ MISMATCH`), in pipes it stays plain text, and `--json` is machine-readable. Receipts are local evidence, not a remote service.
 
 ## Architecture
 
@@ -140,13 +173,14 @@ getalmix/
 │   │   ├── formats.py         # FORMATS.txt parser
 │   │   ├── http.py            # shared validated HTTP/redirect/cookie policy
 │   │   ├── pipeline.py        # cut and quality option parsing
+│   │   ├── progress.py        # opt-in live terminal progress
 │   │   ├── cookies.py         # explicit Netscape cookie-file loading
 │   │   ├── consent.py         # versioned responsible-use confirmation
 │   │   ├── registry.py        # dynamic skill discovery
 │   │   ├── guard.py           # URL and encrypted-playlist guards
 │   │   └── verifier.py        # SHA-256 and JSON receipts
 │   ├── skills/
-│   │   ├── hls_stream.py      # native HLS VOD engine
+│   │   ├── hls_stream.py      # native HLS VOD engine (parallel + retries)
 │   │   ├── iiif_archive.py    # native IIIF image archive engine
 │   │   └── external_wrap.py   # safe local tool wrappers
 │   └── ui/
