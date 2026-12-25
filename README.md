@@ -14,16 +14,17 @@ python -m pip install -e '.[dev]'
 
 The package exposes the `getalmix` command. FFmpeg, yt-dlp and Streamlink are optional local dependencies used by the external wrapper and the live-capture command.
 
-### Alpine Linux / LinuxOnTab (`next.linuxontab.com`)
+### LinuxOnTab (`next.linuxontab.com`, WASM)
 
-`getalmix` runs natively in browser-based Alpine Linux environments like [LinuxOnTab](https://next.linuxontab.com/) (enable networking in the tab, then run):
+In [next.linuxontab.com](https://next.linuxontab.com/) (`wasm32-linux-musl`), `apk` uses a custom WASM package index and `fork`/`exec` (`subprocess`) is not implemented (`Errno 38`), so `pip install` and external `ffmpeg` subprocesses cannot run. Pure-Python `getalmix` commands (`--version`, `skills`, `verify`, native HLS, `ui`) work directly from the tarball:
 
 ```sh
-apk add --no-cache python3 py3-pip git ffmpeg && \
-pip install --break-system-packages git+https://github.com/Bwillou1/getalmix.git
+apk add python3 curl && \
+curl -sL https://github.com/Bwillou1/getalmix/archive/refs/heads/main.tar.gz | tar -xz -C /tmp && \
+PYTHONPATH=/tmp/getalmix-main python3 -m getalmix --version
 ```
 
-*(On Linux/x86, `getalmix enhance` automatically uses the FFmpeg CPU backend; on macOS Apple Silicon, it uses the hardware Metal + VideoToolbox backend.)*
+*(On standard Linux/macOS/Windows, `pip install .` and `getalmix enhance` work normally; on macOS Apple Silicon, `getalmix enhance` uses the hardware Metal + VideoToolbox backend.)*
 
 ## Quick start
 
