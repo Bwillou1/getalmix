@@ -14,6 +14,17 @@ python -m pip install -e '.[dev]'
 
 The package exposes the `getalmix` command. FFmpeg, yt-dlp and Streamlink are optional local dependencies used by the external wrapper and the live-capture command.
 
+### Alpine Linux / LinuxOnTab (`next.linuxontab.com`)
+
+`getalmix` runs natively in browser-based Alpine Linux environments like [LinuxOnTab](https://next.linuxontab.com/) (enable networking in the tab, then run):
+
+```sh
+apk add --no-cache python3 py3-pip git ffmpeg && \
+pip install --break-system-packages git+https://github.com/Bwillou1/getalmix.git
+```
+
+*(On Linux/x86, `getalmix enhance` automatically uses the FFmpeg CPU backend; on macOS Apple Silicon, it uses the hardware Metal + VideoToolbox backend.)*
+
 ## Quick start
 
 ```bash
