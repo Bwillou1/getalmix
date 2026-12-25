@@ -60,6 +60,7 @@ class Progress:
         self._total = 0
         self._done = 0
         self._bytes = 0
+        self._percent = False
         self._started_at = 0.0
         self._last_render = 0.0
         self._on_screen = False
@@ -105,17 +106,33 @@ class Progress:
             self._total = 0
             self._done = 0
             self._bytes = 0
+            self._percent = False
             self._started_at = time.monotonic()
             self._last_render = 0.0
             self._render_locked(force=True)
 
-    def set_total(self, total: int) -> None:
-        """Declare the number of work units for the current phase."""
+    def set_total(self, total: int, *, percent: bool = False) -> None:
+        """Declare the work units for the current phase.
+
+        ``percent=True`` switches the unit display to ``45%`` instead of
+        ``45/100`` — used by tools that report their own percentages.
+        """
         with self._lock:
             if not self._enabled:
                 return
             self._total = max(0, int(total))
+            self._percent = bool(percent)
             self._render_locked(force=True)
+
+    def set_progress(self, units: int, byte_count: int = 0) -> None:
+        """Set absolute progress for tools that report their own position."""
+        with self._lock:
+            if not self._enabled:
+                return
+            self._done = max(0, int(units))
+            self._bytes = max(0, int(byte_count))
+            complete = 0 < self._total <= self._done
+            self._render_locked(force=complete)
 
     def advance(self, units: int = 1, byte_count: int = 0) -> None:
         """Record completed work units and bytes; redraw when due."""
@@ -179,7 +196,10 @@ class Progress:
                     + "-" * (_BAR_WIDTH - filled - (1 if filled < _BAR_WIDTH else 0))
                 )
             parts.append(f"[{bar}]")
-            parts.append(f"{done}/{self._total}")
+            if self._percent:
+                parts.append(f"{done}%")
+            else:
+                parts.append(f"{done}/{self._total}")
         if self._bytes:
             parts.append(human_bytes(self._bytes))
         if elapsed > 0 and self._done:
