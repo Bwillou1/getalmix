@@ -47,6 +47,24 @@ class ThirdPartyNoticeTests(unittest.TestCase):
         manifest = (ROOT / "MANIFEST.in").read_text(encoding="utf-8")
         self.assertIn("recursive-include licenses *.md *.txt", manifest)
 
+    def test_notice_covers_the_assembly_pipeline_not_just_capture(self):
+        notice = (LICENSES / "NOTICE.md").read_text(encoding="utf-8")
+        # The external wrapper now routes page URLs to yt-dlp by default;
+        # the notice must describe that role, not only `capture`.
+        self.assertIn('getalmix "URL"', notice)
+        self.assertIn("page URLs", notice)
+        self.assertIn("1800+ sites", notice)
+        # Separate-process invocation is the license-separation guarantee.
+        self.assertIn("separate operating-system", notice)
+        self.assertIn("does not import, vendor, link against, or bundle", notice)
+        self.assertIn("relicensed by", notice)
+
+    def test_every_license_file_is_referenced_by_the_notice(self):
+        notice = (LICENSES / "NOTICE.md").read_text(encoding="utf-8")
+        for path in sorted(LICENSES.glob("*.txt")):
+            with self.subTest(filename=path.name):
+                self.assertIn(path.name, notice)
+
 
 if __name__ == "__main__":
     unittest.main()
