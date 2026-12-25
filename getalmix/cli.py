@@ -11,6 +11,7 @@ from typing import Sequence
 from getalmix import __version__
 from getalmix.core.consent import ensure_cli_consent
 from getalmix.core.engine import assemble
+from getalmix.core.enhancer import enhance_video
 from getalmix.core.guard import GuardError
 from getalmix.core.registry import SkillNotFoundError, get_registry
 from getalmix.core.verifier import receipt_path_for, sha256_file, verify_digest
@@ -120,6 +121,38 @@ def _write_json_consent(text: str) -> None:
     print(text, file=sys.stderr)
 
 
+def _enhance(arguments: Sequence[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="getalmix enhance",
+        description="Enhance a local video (Apple Metal GPU + VideoToolbox or FFmpeg fallback).",
+    )
+    parser.add_argument("input", help="Input video file")
+    parser.add_argument("-o", "--output", help="Output MP4 path (default: <input>_enhanced.mp4)")
+    parser.add_argument("--sharpness", type=float, default=0.65, help="CAS sharpness (default: 0.65)")
+    parser.add_argument("--backend", choices=("auto", "metal", "ffmpeg"), default="auto")
+    parser.add_argument("--overwrite", action="store_true", help="Replace an existing output")
+    parser.add_argument("--no-receipt", action="store_true", help="Do not write the JSON receipt")
+    parser.add_argument("--json", action="store_true", dest="json_output", help="Output result as JSON")
+    args = parser.parse_args(list(arguments))
+    result = enhance_video(
+        args.input,
+        args.output,
+        sharpness=args.sharpness,
+        backend=args.backend,
+        receipt=not args.no_receipt,
+        overwrite=args.overwrite,
+    )
+    if args.json_output:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        print(f"Output: {result['output']} ({result['backend']})")
+        if result.get("sha256"):
+            print(f"SHA-256: {result['sha256']}")
+        if result.get("receipt"):
+            print(f"Receipt: {result['receipt']}")
+    return 0
+
+
 def _assemble(arguments: Sequence[str]) -> int:
     args = _assemble_parser().parse_args(list(arguments))
     consent_options = {}
@@ -171,6 +204,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _print_skills(as_json="--json" in arguments[1:])
         if command == "verify":
             return _verify(arguments[1:])
+        if command == "enhance":
+            return _enhance(arguments[1:])
         if command in {"ui", "serve"}:
             args = _ui_parser().parse_args(arguments[1:])
             try:
