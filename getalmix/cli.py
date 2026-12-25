@@ -133,7 +133,7 @@ def _enhance(arguments: Sequence[str]) -> int:
     parser.add_argument("--sharpness", type=float, default=0.65, help="CAS sharpness (default: 0.65)")
     parser.add_argument("--backend", choices=("auto", "metal", "ffmpeg"), default="auto")
     parser.add_argument("--overwrite", action="store_true", help="Replace an existing output")
-    parser.add_argument("--no-receipt", action="store_true", help="Do not write the JSON receipt")
+    parser.add_argument("--receipt", action="store_true", help="Write a SHA-256 JSON receipt")
     parser.add_argument("--json", action="store_true", dest="json_output", help="Output result as JSON")
     args = parser.parse_args(list(arguments))
     result = enhance_video(
@@ -143,7 +143,7 @@ def _enhance(arguments: Sequence[str]) -> int:
         codec=args.codec,
         sharpness=args.sharpness,
         backend=args.backend,
-        receipt=not args.no_receipt,
+        receipt=args.receipt,
         overwrite=args.overwrite,
     )
     if args.json_output:

@@ -95,7 +95,7 @@ def enhance_video(
     codec: str = "hevc",
     sharpness: float = 0.65,
     backend: str = "auto",
-    receipt: bool = True,
+    receipt: bool = False,
     overwrite: bool = False,
 ) -> dict[str, Any]:
     """Enhance a video with Apple Metal GPU + VideoToolbox (or FFmpeg fallback) and write a SHA-256 receipt."""
@@ -249,6 +249,4 @@ def enhance_video(
         receipt_path = write_receipt(receipt_data)
         result["receipt"] = str(receipt_path)
         result["sha256"] = receipt_data["sha256"]
-    else:
-        result["sha256"] = sha256_file(dst)
     return result
