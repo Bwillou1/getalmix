@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -16,6 +17,7 @@ from getalmix.core.engine import assemble
 from getalmix.core.enhancer import enhance_video
 from getalmix.core.formats import load_formats
 from getalmix.core.guard import GuardError
+from getalmix.core.progress import human_bytes, progress
 from getalmix.core.registry import SkillNotFoundError, get_registry
 from getalmix.core.verifier import receipt_path_for, sha256_file, verify_digest
 
@@ -33,7 +35,21 @@ def _assemble_parser() -> argparse.ArgumentParser:
     parser.add_argument("--language", "--lang", dest="language", help="Audio track language (e.g. fr)")
     parser.add_argument("--variant", help="HLS variant: index, URI, or BANDWIDTH")
     parser.add_argument("--quality", help="Source quality: best, worst, or a height such as 720p")
-    parser.add_argument("--format", help="Output container from FORMATS.txt (or auto)")
+    parser.add_argument(
+        "--format",
+        help=(
+            "Output container: auto (default: honors your output extension, "
+            "else MP4 when FFmpeg is available), native/none for the raw "
+            "skill output, or a name from `getalmix formats`"
+        ),
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=8,
+        metavar="N",
+        help="Parallel segment downloads, 1-32 (default: 8)",
+    )
     parser.add_argument("--cut", metavar="DEBUT-FIN", help="Output interval, e.g. 00:00:10-00:01:30")
     parser.add_argument("--tool", choices=("ffmpeg", "yt-dlp", "streamlink"), help="External tool to use")
     parser.add_argument(
@@ -143,9 +159,66 @@ def _print_formats(arguments: Sequence[str]) -> int:
     if args.json_output:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
+        name_width = max(len(item["name"]) for item in payload)
+        ext_width = max(len(item["extension"]) for item in payload)
+        header = (
+            f"{'NAME'.ljust(name_width)}  {'EXT'.ljust(ext_width)}  "
+            f"{'REMUX'}  DESCRIPTION"
+        )
+        print(header)
+        print("-" * len(header))
         for item in payload:
-            print(f"{item['name']}\t{item['extension']}\t{item['description']}")
+            remux = "yes" if item["remux"] else "re-encode"
+            print(
+                f"{item['name'].ljust(name_width)}  "
+                f"{item['extension'].ljust(ext_width)}  "
+                f"{remux.ljust(8)}  {item['description']}"
+            )
+        print()
+        print(
+            "Tip: --format auto (the default) honors your output extension and "
+            "otherwise picks MP4 when FFmpeg is available."
+        )
     return 0
+
+
+def _print_verify_card(
+    path: Path, actual: str, valid: bool, receipt: dict | None
+) -> None:
+    """Print a human-first provenance card for an interactive terminal."""
+
+    try:
+        status = "\u2714 AUTHENTIC" if valid else "\u2716 MISMATCH"
+        rows = [
+            ("Status", status),
+            ("File", path.name),
+            ("Size", human_bytes(path.stat().st_size)),
+            ("SHA-256", actual),
+            (
+                "Receipt",
+                receipt_path_for(path).name if receipt_path_for(path).is_file() else "\u2014",
+            ),
+        ]
+        if isinstance(receipt, dict) and receipt.get("created_at"):
+            rows.append(("Created", str(receipt["created_at"])))
+        width = 76
+        color = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
+        if color:
+            mark, reset = ("\x1b[32m", "\x1b[0m") if valid else ("\x1b[31m", "\x1b[0m")
+            rows[0] = ("Status", f"{mark}{status}{reset}")
+
+        def line(content: str) -> str:
+            return "\u2502" + content.ljust(width)[:width] + "\u2502"
+
+        print("\u250c" + "\u2500" * width + "\u2510")
+        print(line(" getalmix verify ".ljust(width, "\u2500")))
+        for label, value in rows:
+            print(line(f" {label:<10}{value}"))
+        print("\u2514" + "\u2500" * width + "\u2518")
+    except (UnicodeEncodeError, OSError):
+        # Non-UTF-8 or vanished file: fall back to the plain report.
+        print(f"{'OK' if valid else 'FAILED'} : {path}")
+        print(actual)
 
 
 def _verify(arguments: Sequence[str]) -> int:
@@ -156,6 +229,7 @@ def _verify(arguments: Sequence[str]) -> int:
     args = parser.parse_args(list(arguments))
     path = Path(args.file)
     expected = args.expected
+    receipt: dict | None = None
     if expected is None:
         sidecar = receipt_path_for(path)
         if not sidecar.is_file():
@@ -176,6 +250,8 @@ def _verify(arguments: Sequence[str]) -> int:
     result = {"file": str(path), "sha256": actual, "valid": valid}
     if args.json_output:
         print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif sys.stdout.isatty():
+        _print_verify_card(path, actual, valid, receipt)
     else:
         print(f"{'OK' if valid else 'FAILED'} : {path}")
         print(actual)
@@ -258,30 +334,47 @@ def _assemble(arguments: Sequence[str]) -> int:
             )
         cookie_file = None if normalized_cookie == "none" else cookie_file
     _ensure_consent(args)
-    result = assemble(
-        args.url,
-        output_dir=args.output_dir,
-        output_name=args.output_name,
-        skill=args.skill,
-        language=args.language,
-        variant=args.variant,
-        quality=args.quality,
-        format=args.format,
-        cut=args.cut,
-        timeout=args.timeout,
-        overwrite=args.overwrite,
-        tool=args.tool,
-        receipt=not args.no_receipt,
-        cookie_file=cookie_file,
-    )
+    interactive = not args.json_output and sys.stderr.isatty()
+    if interactive:
+        progress.enable(sys.stderr)
+    try:
+        result = assemble(
+            args.url,
+            output_dir=args.output_dir,
+            output_name=args.output_name,
+            skill=args.skill,
+            language=args.language,
+            variant=args.variant,
+            quality=args.quality,
+            format=args.format or "auto",
+            cut=args.cut,
+            timeout=args.timeout,
+            overwrite=args.overwrite,
+            tool=args.tool,
+            receipt=not args.no_receipt,
+            cookie_file=cookie_file,
+            workers=args.workers,
+        )
+    finally:
+        progress.finish()
+        if interactive:
+            progress.disable()
+    for warning in result.get("warnings") or []:
+        print(f"warning: {warning}", file=sys.stderr)
     if args.json_output:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
-        print(f"Output: {result['output']}")
+        size = ""
+        try:
+            size = f" ({human_bytes(Path(result['output']).stat().st_size)})"
+        except OSError:
+            pass
+        print(f"Output:  {result['output']}{size}")
         if result.get("sha256"):
             print(f"SHA-256: {result['sha256']}")
         if result.get("receipt"):
             print(f"Receipt: {result['receipt']}")
+        print(f'Verify:  getalmix verify "{result["output"]}"')
     return 0
 
 

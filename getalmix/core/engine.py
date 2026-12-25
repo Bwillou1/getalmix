@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import os
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -12,8 +13,44 @@ from getalmix.core.ffmpeg import remux
 from getalmix.core.formats import FormatSpec, format_for_extension, get_format, load_formats
 from getalmix.core.guard import validate_output_name, validate_timeout, validate_url
 from getalmix.core.pipeline import normalize_quality, parse_cut
+from getalmix.core.progress import progress
 from getalmix.core.registry import get_registry
 from getalmix.core.verifier import build_receipt, sha256_file, write_receipt
+
+_MAX_WORKERS = 32
+
+
+def _resolve_auto_format(
+    skill_name: str, output_name: str | None
+) -> tuple[FormatSpec | None, list[str]]:
+    """Choose the magic default container for ``--format auto``.
+
+    An explicit output extension wins, IIIF archives stay archives, MP4 is
+    the universal default when FFmpeg is available, and without FFmpeg the
+    native output is kept with a clear warning instead of failing.
+    """
+
+    if skill_name == "iiif_archive":
+        return None, []
+    formats = load_formats()
+    tools_ready = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
+    warning = [
+        "FFmpeg not found — keeping the native output. "
+        "Install FFmpeg for automatic validation and universal MP4 playback."
+    ]
+    suffix = Path(output_name).suffix if output_name else ""
+    if suffix:
+        spec = format_for_extension(suffix, formats)
+        # An unknown explicit extension belongs to the user: stay native
+        # rather than renaming their file or raising a mismatch error.
+        if spec is None:
+            return None, []
+        # The requested container still needs an FFmpeg pass; without the
+        # tools the native bytes are the honest best effort.
+        return (spec, []) if tools_ready else (None, list(warning))
+    if tools_ready:
+        return get_format("mp4", formats), []
+    return None, warning
 
 
 def _invoke_skill(skill: Any, url: str, options: dict[str, Any]) -> dict[str, Any]:
@@ -88,13 +125,17 @@ def assemble(
     cookie_file: str | os.PathLike[str] | None = None,
     format: str | None = None,
     cut: str | None = None,
+    workers: int = 8,
 ) -> dict[str, Any]:
     """Analyze, assemble, optionally remux, validate, and verify a result.
 
-    ``format`` and ``cut`` use the native FFmpeg pipeline.  Quality is a
+    ``format`` accepts a catalog name, ``native``/``none`` to keep the raw
+    skill output, or ``auto`` (the magic default used by the CLI): a
+    recognized output extension wins, otherwise MP4 is chosen when FFmpeg is
+    available.  ``cut`` uses the native FFmpeg pipeline.  Quality is a
     source-selection option for HLS and yt-dlp; it is not silently ignored by
-    a skill that cannot implement it.  Cookie import remains an explicit local
-    Netscape file, never an automatic browser-profile read.
+    a skill that cannot implement it.  Cookie import remains an explicit
+    local Netscape file, never an automatic browser-profile read.
     """
 
     url = validate_url(url)
@@ -107,15 +148,22 @@ def assemble(
     if variant is not None and quality is not None:
         raise ValueError("Choose either --variant or --quality, not both.")
     cut_interval = parse_cut(cut)
+    if not isinstance(workers, int) or isinstance(workers, bool) or not 1 <= workers <= _MAX_WORKERS:
+        raise ValueError(f"workers must be an integer between 1 and {_MAX_WORKERS}.")
 
     if format is not None and not isinstance(format, str):
         raise ValueError("Format must be a string or null.")
-    format_requested = format is not None and format.strip().lower() != "auto"
-    formats = load_formats() if format_requested or cut_interval is not None else None
+    normalized_format = (
+        format.strip().lower() if isinstance(format, str) and format.strip() else None
+    )
+    if normalized_format in {"native", "none"}:
+        normalized_format = None
+    auto_format = normalized_format == "auto"
+    formats: dict[str, FormatSpec] | None = None
     format_spec: FormatSpec | None = None
-    if format_requested:
-        format_spec = get_format(format, formats)
-    if format_spec is not None:
+    if normalized_format is not None and not auto_format:
+        formats = load_formats()
+        format_spec = get_format(normalized_format, formats)
         _check_format_filename(output_name, format_spec)
 
     registry = get_registry()
@@ -124,6 +172,15 @@ def assemble(
         format_spec is not None or cut_interval is not None or quality is not None
     ):
         raise ValueError("IIIF image archives do not support media format, cut, or quality options.")
+
+    warnings: list[str] = []
+    if auto_format and format_spec is None:
+        format_spec, auto_warnings = _resolve_auto_format(selected.name, output_name)
+        warnings.extend(auto_warnings)
+        if format_spec is not None and formats is None:
+            formats = load_formats()
+    if format_spec is not None:
+        _check_format_filename(output_name, format_spec)
 
     options = {
         "output_dir": output_dir,
@@ -135,6 +192,7 @@ def assemble(
         "overwrite": overwrite,
         "tool": tool,
         "cookie_file": cookie_file,
+        "workers": workers,
     }
     postprocess = format_spec is not None or cut_interval is not None
     validation: dict[str, Any] | None = None
@@ -148,6 +206,7 @@ def assemble(
             prefix=".getalmix-pipeline-", dir=str(output_root)
         ) as temporary_directory:
             options["output_dir"] = temporary_directory
+            progress.phase("Downloading")
             result = _invoke_skill(selected, url, options)
             if "output" not in result:
                 raise RuntimeError(f"Skill {selected.name} did not specify an output file.")
@@ -162,6 +221,7 @@ def assemble(
             destination = (output_root / final_name).resolve()
             if destination.exists() and not overwrite:
                 raise FileExistsError(f"File already exists: {destination}")
+            progress.phase("Remuxing with FFmpeg")
             converted = remux(
                 raw_output,
                 destination,
@@ -175,6 +235,7 @@ def assemble(
             result.pop("receipt", None)
             result.pop("sha256", None)
     else:
+        progress.phase("Downloading")
         result = _invoke_skill(selected, url, options)
 
     if "output" not in result:
@@ -209,6 +270,7 @@ def assemble(
             ),
         }
     result["metadata"] = metadata
+    progress.phase("Hashing SHA-256")
     if receipt:
         receipt_data = build_receipt(
             output, sources=result["sources"], tracks=result["tracks"], metadata=metadata
@@ -218,4 +280,6 @@ def assemble(
         result["sha256"] = receipt_data["sha256"]
     else:
         result["sha256"] = sha256_file(output)
+    if warnings:
+        result["warnings"] = warnings
     return result
