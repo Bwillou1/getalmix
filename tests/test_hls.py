@@ -10,8 +10,11 @@ from pathlib import Path
 from getalmix.core.engine import assemble
 from getalmix.core.guard import GuardError
 from getalmix.skills.hls_stream import (
+    MasterPlaylist,
     MediaTrack,
+    Variant,
     _select_audio,
+    _select_variant,
     parse_master_playlist,
     parse_media_playlist,
     parse_playlist,
@@ -77,6 +80,21 @@ segment2.m4s
         self.assertEqual(_select_audio(tracks, "de").language, "de")
         with self.assertRaises(ValueError):
             _select_audio(tracks, "es")
+
+    def test_quality_selects_nearest_variant_and_worst(self):
+        master = MasterPlaylist(
+            url="https://example.org/master.m3u8",
+            variants=[
+                Variant(uri="https://example.org/360.m3u8", bandwidth=300000, resolution="640x360"),
+                Variant(uri="https://example.org/720.m3u8", bandwidth=900000, resolution="1280x720"),
+                Variant(uri="https://example.org/1080.m3u8", bandwidth=1800000, resolution="1920x1080"),
+            ],
+            media=[],
+        )
+        self.assertEqual(_select_variant(master, None, "720p").resolution, "1280x720")
+        self.assertEqual(_select_variant(master, None, "worst").resolution, "640x360")
+        with self.assertRaises(ValueError):
+            _select_variant(master, "0", "720p")
 
     def test_rejects_ambiguous_or_malformed_media_structure(self):
         with self.assertRaises(GuardError):

@@ -1,0 +1,12 @@
+Getalmix project notice (not an upstream Streamlink document)
+
+Streamlink is provided WITHOUT ANY WARRANTY; without even the implied warranty
+of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. The authoritative
+Streamlink license and warranty disclaimer are in streamlink-LICENSE.txt.
+
+The user is responsible for complying with the terms and conditions of the
+services used, applicable copyright and privacy laws, and local regulations.
+Getalmix does not provide options to bypass DRM, encryption, or access controls.
+
+Project: https://github.com/streamlink/streamlink
+License source: https://github.com/streamlink/streamlink/blob/master/LICENSE

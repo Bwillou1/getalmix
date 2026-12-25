@@ -16,6 +16,7 @@ from getalmix.core.guard import (
     validate_timeout,
     validate_url,
 )
+from getalmix.core.pipeline import normalize_quality, quality_height
 
 
 SKILL = {
@@ -70,6 +71,23 @@ def _choose_tool(url: str, requested: str | None, *, cookies: bool = False) -> s
     return "ffmpeg"
 
 
+def _format_selector(quality: str | None) -> str:
+    """Translate a validated quality option into a yt-dlp format selector."""
+
+    quality = normalize_quality(quality)
+    if quality is None or quality == "best":
+        return "bestvideo*+bestaudio/best"
+    if quality == "worst":
+        return "worstvideo*+worstaudio/worst"
+    height = quality_height(quality)
+    if height is None:  # pragma: no cover - normalized values are exhaustive
+        raise ValueError("Invalid quality selection.")
+    return (
+        f"bestvideo[height<={height}]+bestaudio/"
+        f"best[height<={height}]/best"
+    )
+
+
 def _output_path(
     output_dir: Path, output_name: str | None, tool: str, overwrite: bool
 ) -> Path:
@@ -107,6 +125,7 @@ def assemble(
     timeout: float = 30.0,
     overwrite: bool = False,
     tool: str | None = None,
+    quality: str | None = None,
     cookie_file: str | os.PathLike[str] | None = None,
     **_: Any,
 ) -> dict[str, Any]:
@@ -114,12 +133,15 @@ def assemble(
 
     url = validate_url(url)
     timeout = validate_timeout(timeout)
+    quality = normalize_quality(quality)
     cookie_path = validate_cookie_file(cookie_file) if cookie_file is not None else None
     if cookie_path is not None:
         # Validate the format before handing the path to yt-dlp. Cookie values
         # remain in the user's file and are never added to the command line.
         load_cookie_jar(cookie_path)
     tool = _choose_tool(url, tool, cookies=cookie_path is not None)
+    if tool != "yt-dlp" and quality not in {None, "best"}:
+        raise ValueError("Quality selection requires yt-dlp or the native HLS skill.")
     executable = shutil.which(tool)
     if not executable:
         raise RuntimeError(
@@ -152,7 +174,7 @@ def assemble(
             "after_move:filepath",
             "--force-overwrites" if overwrite else "--no-overwrites",
             "-f",
-            "bestvideo*+bestaudio/best",
+            _format_selector(quality),
         ]
         if cookie_path is not None:
             command.extend(["--cookies", str(cookie_path)])
@@ -196,5 +218,5 @@ def assemble(
         "output": str(output.resolve()),
         "sources": [url],
         "tracks": [],
-        "metadata": {"tool": tool},
+        "metadata": {"tool": tool, "quality": quality},
     }

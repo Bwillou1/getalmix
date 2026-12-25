@@ -4,4 +4,7 @@ include DISCLAIMER.md
 include ETHICS.md
 include SECURITY.md
 include CONTRIBUTING.md
+include FORMATS.txt
+recursive-include licenses *.md *.txt
 recursive-include getalmix/ui *.html *.js
+recursive-include tests *.py
