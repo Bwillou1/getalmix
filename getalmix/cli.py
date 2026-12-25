@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -26,7 +27,7 @@ def _assemble_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="getalmix",
         description="Assemble open streams and archives locally with a SHA-256 receipt.",
-        epilog="Additional commands: capture, formats, verify, skills, ui/serve.",
+        epilog="Additional commands: capture, formats, sites, verify, skills, ui/serve.",
     )
     parser.add_argument("url", help="HTTP(S) URL of the stream or playlist")
     parser.add_argument("-o", "--output-dir", default=".", help="Output directory (default: .)")
@@ -59,7 +60,12 @@ def _assemble_parser() -> argparse.ArgumentParser:
         metavar="FILE|none",
         help="Explicit local Netscape cookie file, or none (no browser-profile extraction)",
     )
-    parser.add_argument("--timeout", type=float, default=30.0, help="Timeout in seconds (default: 30)")
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=30.0,
+        help="Stall timeout in seconds: silence longer than this aborts (default: 30)",
+    )
     parser.add_argument("--overwrite", action="store_true", help="Replace an existing output")
     parser.add_argument("--no-receipt", action="store_true", help="Do not write the JSON receipt")
     parser.add_argument(
@@ -219,6 +225,78 @@ def _print_verify_card(
         # Non-UTF-8 or vanished file: fall back to the plain report.
         print(f"{'OK' if valid else 'FAILED'} : {path}")
         print(actual)
+
+
+def _sites(arguments: Sequence[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="getalmix sites",
+        description="List the sites the local yt-dlp knows how to download.",
+    )
+    parser.add_argument("query", nargs="?", help="Case-insensitive filter, e.g. facebook")
+    parser.add_argument("--json", action="store_true", dest="json_output", help="Output as JSON")
+    args = parser.parse_args(list(arguments))
+    executable = shutil.which("yt-dlp")
+    if not executable:
+        raise RuntimeError(
+            "The site list comes from your local yt-dlp. "
+            "Install it with: python -m pip install yt-dlp"
+        )
+    try:
+        completed = subprocess.run(
+            [executable, "--list-extractors"],
+            shell=False,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f"yt-dlp failed: {exc}") from exc
+    if completed.returncode != 0:
+        raise RuntimeError(
+            "yt-dlp --list-extractors failed: "
+            + (completed.stderr or completed.stdout or "").strip()[-500:]
+        )
+    names = [line.strip() for line in completed.stdout.splitlines() if line.strip()]
+    if args.query:
+        needle = args.query.casefold()
+        found = [name for name in names if needle in name.casefold()]
+        if args.json_output:
+            print(json.dumps(found, ensure_ascii=False, indent=2))
+        elif found:
+            for name in found[:200]:
+                print(name)
+            if len(found) > 200:
+                print(f"... and {len(found) - 200} more (refine your query)")
+        else:
+            print(
+                f"No dedicated extractor matches {args.query!r} — the generic "
+                'extractor may still handle it. Just try: getalmix "URL"'
+            )
+        return 0
+    if args.json_output:
+        print(
+            json.dumps(
+                {
+                    "extractors": len(names),
+                    "via": "yt-dlp",
+                    "hint": 'getalmix sites <query> to filter, getalmix "URL" to download',
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+    print(f"Your local yt-dlp provides {len(names)} extractors — 1800+ sites.")
+    print(
+        "YouTube · Facebook · Instagram · TikTok · X · Snapchat · Reddit · "
+        "Twitch · Vimeo · Dailymotion · Pinterest · Tumblr · VK · Bilibili · "
+        "SoundCloud · WordPress embeds · and every page with a video player."
+    )
+    print()
+    print("  getalmix sites facebook     # filter the list")
+    print('  getalmix "URL"              # download from any of them')
+    return 0
 
 
 def _verify(arguments: Sequence[str]) -> int:
@@ -425,6 +503,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _print_skills(as_json="--json" in arguments[1:])
         if command == "formats":
             return _print_formats(arguments[1:])
+        if command == "sites":
+            return _sites(arguments[1:])
         if command in {"capture", "record"}:
             return _capture(arguments[1:])
         if command == "verify":

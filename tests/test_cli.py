@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -109,6 +110,38 @@ class CLITests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn(f"OK : {output}", stdout)
         self.assertIn(digest, stdout)
+
+    def test_sites_summarizes_local_extractors(self):
+        listing = subprocess.CompletedProcess(
+            [], 0, "youtube\nfacebook\nfacebook:reel\ninstagram\n", ""
+        )
+        with patch("getalmix.cli.shutil.which", return_value="/usr/bin/yt-dlp"), patch(
+            "getalmix.cli.subprocess.run", return_value=listing
+        ):
+            code, stdout, error = self.run_cli(["sites"])
+        self.assertEqual(code, 0, error)
+        self.assertIn("4 extractors", stdout)
+        self.assertIn("Facebook", stdout)
+
+    def test_sites_filters_by_query(self):
+        listing = subprocess.CompletedProcess(
+            [], 0, "youtube\nfacebook\nfacebook:reel\ninstagram\n", ""
+        )
+        with patch("getalmix.cli.shutil.which", return_value="/usr/bin/yt-dlp"), patch(
+            "getalmix.cli.subprocess.run", return_value=listing
+        ):
+            code, stdout, error = self.run_cli(["sites", "facebook"])
+        self.assertEqual(code, 0, error)
+        self.assertIn("facebook", stdout)
+        self.assertIn("facebook:reel", stdout)
+        self.assertNotIn("youtube", stdout)
+
+    def test_sites_without_yt_dlp_is_a_clean_error(self):
+        with patch("getalmix.cli.shutil.which", return_value=None):
+            code, _, error = self.run_cli(["sites"])
+        self.assertEqual(code, 1)
+        self.assertIn("yt-dlp", error)
+        self.assertNotIn("Traceback", error)
 
     def test_first_assembly_requires_explicit_consent(self):
         with tempfile.TemporaryDirectory() as directory:

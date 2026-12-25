@@ -74,6 +74,30 @@ class ProgressTests(unittest.TestCase):
         reporter.finish()
         self.assertIn("200/200", stream.getvalue())
 
+    def test_percent_mode_displays_percent_not_units(self):
+        stream = io.StringIO()
+        reporter = Progress(refresh_interval=0.0)
+        reporter.enable(stream)
+        reporter.phase("Downloading")
+        reporter.set_total(100, percent=True)
+        reporter.set_progress(41, 2500)
+        output = stream.getvalue()
+        self.assertIn("41%", output)
+        self.assertIn("2.4 KB", output)
+        self.assertNotIn("41/100", output)
+
+    def test_set_progress_is_absolute(self):
+        stream = io.StringIO()
+        reporter = Progress(refresh_interval=0.0)
+        reporter.enable(stream)
+        reporter.phase("Downloading")
+        reporter.set_total(100, percent=True)
+        reporter.set_progress(90)
+        reporter.set_progress(50)  # tools may re-report a lower estimate
+        output = stream.getvalue()
+        self.assertIn("50%", output)
+        self.assertNotIn("90/100", output)
+
     def test_human_bytes_formats(self):
         self.assertEqual(human_bytes(0), "0 B")
         self.assertEqual(human_bytes(1023), "1023 B")

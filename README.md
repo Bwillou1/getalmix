@@ -2,7 +2,7 @@
 
 **One command. Every format. Cryptographic proof.**
 
-getalmix is the local-first video archiver: paste any authorized stream URL and it downloads the segments **in parallel with automatic retries**, remuxes to a **universally playable MP4** by default, shows a live progress bar, and writes a **SHA-256 receipt** proving exactly what you got — all on your machine, with no servers and no telemetry. It also archives IIIF deep-zoom image collections the same way.
+getalmix is the local-first video archiver: paste **any video URL** — an HLS stream, a YouTube/Facebook/TikTok post, a page with an embed — and it downloads **in parallel with automatic retries**, remuxes to a **universally playable MP4** by default, shows a live progress bar, and writes a **SHA-256 receipt** proving exactly what you got — all on your machine, with no servers and no telemetry. It also archives IIIF deep-zoom image collections the same way.
 
 [![CI](https://github.com/Bwillou1/getalmix/actions/workflows/ci.yml/badge.svg)](https://github.com/Bwillou1/getalmix/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
@@ -67,8 +67,9 @@ getalmix "https://example.org/master.m3u8" --variant 0 --language fr -o ./output
 # Download images from an authorized IIIF Presentation manifest
 getalmix "https://example.org/iiif/manifest" -o ./archive
 
-# List every output container
+# List every output container, or every site the local yt-dlp knows
 getalmix formats
+getalmix sites
 
 # Start the loopback-only web interface on port 8080
 getalmix ui
@@ -76,11 +77,51 @@ getalmix ui
 
 Before the first assembly or capture, the CLI asks for explicit responsible-use confirmation. In a non-interactive script, review `DISCLAIMER.md` and `ETHICS.md`, then pass `--accept-terms`. `--interactive` explicitly requests the prompt; it does not remove the consent requirement. The web UI asks once and stores its consent locally; assembly is rejected until that confirmation is recorded.
 
+## Works with every major site
+
+Any URL that is not a direct media file or an HLS/IIIF manifest is routed to
+your **local yt-dlp** — whose 1800+ extractors cover every major platform:
+
+| Platform | How getalmix handles it |
+|---|---|
+| **YouTube** (videos, Shorts, Music) | yt-dlp extractor; when it looks outdated getalmix says `pip install -U yt-dlp` instead of failing silently |
+| **Facebook**, **Instagram** | public content works directly; login-walled content needs *your* session: `--cookies ./cookies.txt` |
+| **TikTok**, **Snapchat**, **X/Twitter**, **Reddit**, **Pinterest** | yt-dlp extractors, usually cookie-free |
+| **Twitch** | Streamlink |
+| **Vimeo, Dailymotion, Tumblr, VK, Bilibili, SoundCloud, …** | yt-dlp extractors |
+| **WordPress & any page with an embedded player** | yt-dlp's generic extractor digs the video out of the embed |
+| **Direct files** (`.mp4`, `.m3u8`, `.mp3`, …) | FFmpeg, no site logic needed |
+
+```bash
+getalmix sites              # 1756 extractors from your local yt-dlp
+getalmix sites facebook     # filter the list
+```
+
+Every site download gets the same magic as native HLS: live progress bar,
+stall-timeout protection (a hung connection is killed, not ignored),
+universal MP4, and a SHA-256 receipt. Failures are translated into
+actions: session-gated sources explain how to pass your own cookies,
+rate-limits and geo-blocks say so plainly, and outdated extractors point
+at the one-line fix.
+
+**Honest limits.** Platforms change constantly: when one tightens its
+defenses, updating yt-dlp is the fix and getalmix tells you so. Private
+Facebook/Instagram content requires cookies from *your own* session —
+getalmix never scrapes your browser profile and never bypasses access
+controls.
+
+**vs cobalt.tools.** Cobalt supports ~22 curated services through hosted
+instances (its official instance does not even offer YouTube). getalmix
+covers the same platforms plus ~1700 more through your local yt-dlp — no
+instance, no queue, nothing leaves your machine — and every file still
+gets a verifiable receipt.
+
 ## Why not just FFmpeg or yt-dlp?
 
 | | getalmix | raw FFmpeg | yt-dlp |
 |---|---|---|---|
 | One command, sane defaults | ✅ | ❌ long, error-prone | ✅ |
+| Site coverage (YouTube, Facebook, TikTok, …) | ✅ 1800+ via yt-dlp | ❌ direct URLs only | ✅ 1800+ |
 | Parallel segments + automatic retries | ✅ | ❌ manual | ✅ |
 | Universal MP4 picked automatically | ✅ | ❌ | usually |
 | SHA-256 receipt for every output | ✅ + `verify` card | ❌ | ❌ |
