@@ -32,7 +32,7 @@ getalmix = "getalmix.cli:main"
 include = ["getalmix*"]
 
 [tool.setuptools.package-data]
-getalmix = ["ui/*.html", "ui/*.js"]
+getalmix = ["ui/*.html", "ui/*.js", "core/*.swift"]
 
 [tool.setuptools.data-files]
 "share/getalmix" = ["FORMATS.txt"]

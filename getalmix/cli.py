@@ -12,6 +12,7 @@ from getalmix import __version__
 from getalmix.core.capture import capture as capture_live
 from getalmix.core.consent import ensure_cli_consent
 from getalmix.core.engine import assemble
+from getalmix.core.enhancer import enhance_video
 from getalmix.core.formats import load_formats
 from getalmix.core.guard import GuardError
 from getalmix.core.registry import SkillNotFoundError, get_registry
@@ -208,6 +209,42 @@ def _ensure_consent(args: argparse.Namespace) -> None:
     )
 
 
+def _enhance(arguments: Sequence[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="getalmix enhance",
+        description="Enhance a local video (Apple Metal GPU + VideoToolbox or FFmpeg fallback).",
+    )
+    parser.add_argument("input", help="Input video file")
+    parser.add_argument("-o", "--output", help="Output path (default: <input>_enhanced.mp4/.mov)")
+    parser.add_argument("--res", choices=("1080p", "4k", "native"), default="1080p")
+    parser.add_argument("--codec", choices=("h264", "hevc", "prores"), default="hevc")
+    parser.add_argument("--sharpness", type=float, default=0.65, help="CAS sharpness (default: 0.65)")
+    parser.add_argument("--backend", choices=("auto", "metal", "ffmpeg"), default="auto")
+    parser.add_argument("--overwrite", action="store_true", help="Replace an existing output")
+    parser.add_argument("--receipt", action="store_true", help="Write a SHA-256 JSON receipt")
+    parser.add_argument("--json", action="store_true", dest="json_output", help="Output result as JSON")
+    args = parser.parse_args(list(arguments))
+    result = enhance_video(
+        args.input,
+        args.output,
+        res=args.res,
+        codec=args.codec,
+        sharpness=args.sharpness,
+        backend=args.backend,
+        receipt=args.receipt,
+        overwrite=args.overwrite,
+    )
+    if args.json_output:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        print(f"Output: {result['output']} ({result['backend']})")
+        if result.get("sha256"):
+            print(f"SHA-256: {result['sha256']}")
+        if result.get("receipt"):
+            print(f"Receipt: {result['receipt']}")
+    return 0
+
+
 def _assemble(arguments: Sequence[str]) -> int:
     args = _assemble_parser().parse_args(list(arguments))
     cookie_file = args.cookie_file
@@ -298,6 +335,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _capture(arguments[1:])
         if command == "verify":
             return _verify(arguments[1:])
+        if command == "enhance":
+            return _enhance(arguments[1:])
         if command in {"ui", "serve"}:
             args = _ui_parser().parse_args(arguments[1:])
             try:
