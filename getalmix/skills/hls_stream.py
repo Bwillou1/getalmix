@@ -18,11 +18,14 @@ from dataclasses import dataclass
 from http.cookiejar import CookieJar
 from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
-from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, Request, build_opener
 
 from getalmix.core.cookies import load_cookie_jar
+from getalmix.core.http import (
+    _ValidatingRedirectHandler,
+    fetch_text,
+    open_url as _open_url,
+)
 from getalmix.core.guard import (
     GuardError,
     check_playlist_content,
@@ -30,6 +33,7 @@ from getalmix.core.guard import (
     validate_timeout,
     validate_url,
 )
+from getalmix.core.pipeline import normalize_quality, quality_height
 
 
 SKILL = {
@@ -39,7 +43,6 @@ SKILL = {
 }
 
 _MAX_PLAYLIST_BYTES = 8 * 1024 * 1024
-_USER_AGENT = "getalmix/0.1 (+local-first HLS)"
 _ATTRIBUTE = re.compile(r"([A-Za-z0-9-]+)=(\"[^\"]*\"|[^,]*)")
 _BYTE_RANGE = re.compile(r"^(\d+)(?:@(\d+))?$")
 
@@ -253,91 +256,14 @@ def parse_playlist(text: str, url: str) -> MasterPlaylist | MediaPlaylist:
     return parse_media_playlist(text, url)
 
 
-def _origin(url: str) -> tuple[str, str, int | None]:
-    parsed = urlsplit(url)
-    try:
-        port = parsed.port
-    except ValueError:
-        port = None
-    return parsed.scheme.lower(), (parsed.hostname or "").lower(), port
-
-
-class _ValidatingRedirectHandler(HTTPRedirectHandler):
-    """Validate redirects and never forward credentials to another origin."""
-
-    def __init__(self, cookie_jar: CookieJar | None = None):
-        self.cookie_jar = cookie_jar
-
-    @staticmethod
-    def _remove_headers(request: Request, names: set[str]) -> None:
-        for container in (request.headers, request.unredirected_hdrs):
-            for name in list(container):
-                if name.lower() in names:
-                    del container[name]
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        validate_url(newurl)
-        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if redirected is None:
-            return None
-        cross_origin = _origin(req.full_url) != _origin(newurl)
-        if self.cookie_jar is not None or cross_origin:
-            sensitive = {"cookie", "cookie2"}
-            if cross_origin:
-                sensitive.update({"authorization", "proxy-authorization"})
-            self._remove_headers(redirected, sensitive)
-        if self.cookie_jar is not None:
-            # Recompute cookies for the redirect target instead of copying the
-            # original Cookie header. This also handles same-origin redirects.
-            self.cookie_jar.add_cookie_header(redirected)
-        return redirected
-
-
-def _open_url(
-    url: str,
-    timeout: float,
-    headers: dict[str, str] | None = None,
-    cookie_jar: CookieJar | None = None,
-):
-    url = validate_url(url)
-    request_headers = {"User-Agent": _USER_AGENT, "Accept": "*/*"}
-    if headers:
-        request_headers.update(headers)
-    request = Request(url, headers=request_headers)
-    handlers = [_ValidatingRedirectHandler(cookie_jar)]
-    if cookie_jar is not None:
-        handlers.append(HTTPCookieProcessor(cookie_jar))
-    try:
-        response = build_opener(*handlers).open(request, timeout=timeout)
-    except GuardError:
-        raise
-    except HTTPError as exc:
-        location = exc.headers.get("Location") if exc.headers else None
-        if exc.code in {301, 302, 303, 307, 308} and location:
-            try:
-                validate_url(urljoin(url, location))
-            except GuardError as guard_exc:
-                raise GuardError("The redirect leads to a disallowed URL.") from guard_exc
-        raise RuntimeError(f"Unable to download {url}: {exc}") from exc
-    except (URLError, OSError) as exc:
-        raise RuntimeError(f"Unable to download {url}: {exc}") from exc
-    try:
-        validate_url(response.geturl())
-    except GuardError as exc:
-        response.close()
-        raise GuardError("The redirect leads to a disallowed URL.") from exc
-    return response
-
-
 def _fetch_text(url: str, timeout: float, cookie_jar: CookieJar | None = None) -> str:
-    with _open_url(url, timeout, cookie_jar=cookie_jar) as response:
-        data = response.read(_MAX_PLAYLIST_BYTES + 1)
-    if len(data) > _MAX_PLAYLIST_BYTES:
-        raise GuardError("The HLS playlist exceeds the maximum allowed size.")
-    try:
-        return data.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise GuardError("The HLS playlist is not valid UTF-8 text.") from exc
+    return fetch_text(
+        url,
+        timeout,
+        cookie_jar=cookie_jar,
+        max_bytes=_MAX_PLAYLIST_BYTES,
+        label="HLS playlist",
+    )
 
 
 def _safe_output_name(name: str | None, default_extension: str) -> str:
@@ -419,7 +345,12 @@ def _write_media(
     return sources
 
 
-def _select_variant(master: MasterPlaylist, requested: str | None) -> Variant:
+def _select_variant(
+    master: MasterPlaylist, requested: str | None, quality: str | None = None
+) -> Variant:
+    quality = normalize_quality(quality)
+    if requested is not None and quality is not None:
+        raise ValueError("Choose either --variant or --quality, not both.")
     if requested is not None:
         for index, variant in enumerate(master.variants):
             if requested in {str(index), variant.uri, str(variant.bandwidth)}:
@@ -434,10 +365,26 @@ def _select_variant(master: MasterPlaylist, requested: str | None) -> Variant:
         match = re.match(r"^(\d+)x(\d+)$", variant.resolution)
         return int(match.group(1)) * int(match.group(2)) if match else 0
 
-    return max(
-        master.variants,
-        key=lambda variant: (variant.bandwidth or 0, resolution_score(variant)),
-    )
+    def variant_score(variant: Variant) -> tuple[int, int]:
+        return (variant.bandwidth or 0, resolution_score(variant))
+
+    if quality is None or quality == "best":
+        return max(master.variants, key=variant_score)
+    if quality == "worst":
+        return min(master.variants, key=variant_score)
+
+    target = quality_height(quality)
+    candidates = []
+    for variant in master.variants:
+        match = re.match(r"^\d+x(\d+)$", variant.resolution or "")
+        if match:
+            candidates.append((variant, int(match.group(1))))
+    if target is None or not candidates:
+        raise ValueError("Quality selection requires variants with RESOLUTION attributes.")
+    return min(
+        candidates,
+        key=lambda item: (abs(item[1] - target), -(item[0].bandwidth or 0)),
+    )[0]
 
 
 def _select_audio(tracks: list[MediaTrack], language: str) -> MediaTrack:
@@ -518,6 +465,7 @@ def assemble(
     output_name: str | None = None,
     language: str | None = None,
     variant: str | None = None,
+    quality: str | None = None,
     timeout: float = 30.0,
     overwrite: bool = False,
     cookie_file: str | os.PathLike[str] | None = None,
@@ -534,6 +482,9 @@ def assemble(
 
     url = validate_url(url)
     timeout = validate_timeout(timeout)
+    quality = normalize_quality(quality)
+    if variant is not None and quality is not None:
+        raise ValueError("Choose either --variant or --quality, not both.")
     cookie_jar = load_cookie_jar(cookie_file) if cookie_file is not None else None
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -542,7 +493,7 @@ def assemble(
     selected_variant: Variant | None = None
 
     if isinstance(playlist, MasterPlaylist):
-        selected_variant = _select_variant(playlist, variant)
+        selected_variant = _select_variant(playlist, variant, quality)
         media_url = selected_variant.uri
         media_playlist = parse_playlist(
             _fetch_text(media_url, timeout, cookie_jar=cookie_jar), media_url
@@ -559,6 +510,8 @@ def assemble(
         media_playlist = playlist
         if variant is not None:
             raise ValueError("The --variant option requires a master playlist.")
+        if quality not in {None, "best", "worst"}:
+            raise ValueError("A specific --quality requires a master playlist.")
         if language:
             raise ValueError(
                 "The --language option requires a master playlist with audio tracks."

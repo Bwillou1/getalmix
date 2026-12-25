@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from getalmix.skills import external_wrap
+from getalmix.skills.external_wrap import _format_selector
 
 
 class ExternalWrapperTests(unittest.TestCase):
@@ -121,6 +122,12 @@ class ExternalWrapperTests(unittest.TestCase):
                         cookie_file=cookie_file,
                     )
             self.assertNotIn("secret-value", str(error.exception))
+
+    def test_quality_selector_is_validated(self):
+        self.assertIn("height<=720", _format_selector("720p"))
+        self.assertEqual(_format_selector("best"), "bestvideo*+bestaudio/best")
+        with self.assertRaises(ValueError):
+            _format_selector("hd")
 
     def test_output_name_cannot_be_an_option(self):
         with tempfile.TemporaryDirectory() as directory:

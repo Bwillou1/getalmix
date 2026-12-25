@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import inspect
 import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
-from getalmix.core.guard import validate_timeout, validate_url
+from getalmix.core.ffmpeg import remux
+from getalmix.core.formats import FormatSpec, format_for_extension, get_format, load_formats
+from getalmix.core.guard import validate_output_name, validate_timeout, validate_url
+from getalmix.core.pipeline import normalize_quality, parse_cut
 from getalmix.core.registry import get_registry
 from getalmix.core.verifier import build_receipt, sha256_file, write_receipt
 
@@ -26,11 +30,45 @@ def _invoke_skill(skill: Any, url: str, options: dict[str, Any]) -> dict[str, An
     ):
         if options.get("cookie_file") is not None and "cookie_file" not in signature.parameters:
             raise ValueError(f"Skill {skill.name} does not support cookie import.")
+        if options.get("quality") is not None and "quality" not in signature.parameters:
+            raise ValueError(f"Skill {skill.name} does not support quality selection.")
         options = {key: value for key, value in options.items() if key in signature.parameters}
     result = function(url, **options)
     if not isinstance(result, dict):
         raise TypeError(f"Skill {skill.name} must return a dictionary.")
     return result
+
+
+def _check_format_filename(output_name: str | None, spec: FormatSpec) -> None:
+    if output_name is None:
+        return
+    if not isinstance(output_name, str):
+        raise ValueError("Output name must be a string or null.")
+    suffix = Path(output_name).suffix
+    if suffix and suffix.lower() != spec.extension:
+        raise ValueError(
+            f"Output filename extension {suffix!r} does not match --format {spec.name!r}."
+        )
+
+
+def _final_name(raw_output: Path, output_name: str | None, spec: FormatSpec) -> str:
+    if output_name is None:
+        return validate_output_name(raw_output.stem or "getalmix-output", spec.extension)
+    return validate_output_name(output_name, spec.extension)
+
+
+def _cut_target_spec(
+    raw_output: Path,
+    output_name: str | None,
+    formats: dict[str, FormatSpec],
+) -> FormatSpec:
+    """Choose the container for a cut when --format was not supplied."""
+
+    extension = Path(output_name).suffix if output_name and Path(output_name).suffix else raw_output.suffix
+    spec = format_for_extension(extension, formats)
+    if spec is None:
+        raise ValueError("Use --format with a catalog format when cutting this output type.")
+    return spec
 
 
 def assemble(
@@ -40,30 +78,105 @@ def assemble(
     output_name: str | None = None,
     skill: str | None = None,
     language: str | None = None,
+    lang: str | None = None,
     variant: str | None = None,
+    quality: str | None = None,
     timeout: float = 30.0,
     overwrite: bool = False,
     tool: str | None = None,
     receipt: bool = True,
     cookie_file: str | os.PathLike[str] | None = None,
+    format: str | None = None,
+    cut: str | None = None,
 ) -> dict[str, Any]:
-    """Assemble a URL, verify the result and optionally write its receipt."""
+    """Analyze, assemble, optionally remux, validate, and verify a result.
+
+    ``format`` and ``cut`` use the native FFmpeg pipeline.  Quality is a
+    source-selection option for HLS and yt-dlp; it is not silently ignored by
+    a skill that cannot implement it.  Cookie import remains an explicit local
+    Netscape file, never an automatic browser-profile read.
+    """
 
     url = validate_url(url)
     timeout = validate_timeout(timeout)
+    if lang is not None:
+        if language is not None and language != lang:
+            raise ValueError("Use either --language or --lang, not both with different values.")
+        language = lang
+    quality = normalize_quality(quality)
+    if variant is not None and quality is not None:
+        raise ValueError("Choose either --variant or --quality, not both.")
+    cut_interval = parse_cut(cut)
+
+    if format is not None and not isinstance(format, str):
+        raise ValueError("Format must be a string or null.")
+    format_requested = format is not None and format.strip().lower() != "auto"
+    formats = load_formats() if format_requested or cut_interval is not None else None
+    format_spec: FormatSpec | None = None
+    if format_requested:
+        format_spec = get_format(format, formats)
+    if format_spec is not None:
+        _check_format_filename(output_name, format_spec)
+
     registry = get_registry()
     selected = registry.get(skill) if skill else registry.detect(url)
+    if selected.name == "iiif_archive" and (
+        format_spec is not None or cut_interval is not None or quality is not None
+    ):
+        raise ValueError("IIIF image archives do not support media format, cut, or quality options.")
+
     options = {
         "output_dir": output_dir,
         "output_name": output_name,
         "language": language,
         "variant": variant,
+        "quality": quality,
         "timeout": timeout,
         "overwrite": overwrite,
         "tool": tool,
         "cookie_file": cookie_file,
     }
-    result = _invoke_skill(selected, url, options)
+    postprocess = format_spec is not None or cut_interval is not None
+    validation: dict[str, Any] | None = None
+
+    if postprocess:
+        # Skills write into an isolated directory.  The user-visible output is
+        # created only after FFmpeg and ffprobe both succeed.
+        output_root = Path(output_dir).expanduser().resolve()
+        output_root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(
+            prefix=".getalmix-pipeline-", dir=str(output_root)
+        ) as temporary_directory:
+            options["output_dir"] = temporary_directory
+            result = _invoke_skill(selected, url, options)
+            if "output" not in result:
+                raise RuntimeError(f"Skill {selected.name} did not specify an output file.")
+            raw_output = Path(result["output"])
+            if not raw_output.is_absolute():
+                raw_output = Path(temporary_directory) / raw_output
+            raw_output = raw_output.resolve()
+            if not raw_output.is_file():
+                raise RuntimeError(f"Output file does not exist: {raw_output}")
+            target_spec = format_spec or _cut_target_spec(raw_output, output_name, formats or {})
+            final_name = _final_name(raw_output, output_name, target_spec)
+            destination = (output_root / final_name).resolve()
+            if destination.exists() and not overwrite:
+                raise FileExistsError(f"File already exists: {destination}")
+            converted = remux(
+                raw_output,
+                destination,
+                target_spec,
+                cut=cut_interval,
+                overwrite=overwrite,
+                timeout=timeout,
+            )
+            result["output"] = converted["output"]
+            validation = converted["validation"]
+            result.pop("receipt", None)
+            result.pop("sha256", None)
+    else:
+        result = _invoke_skill(selected, url, options)
+
     if "output" not in result:
         raise RuntimeError(f"Skill {selected.name} did not specify an output file.")
     output = Path(result["output"])
@@ -81,6 +194,21 @@ def assemble(
     result["tracks"] = list(result.get("tracks") or [])
     metadata = dict(result.get("metadata") or {})
     metadata["skill"] = selected.name
+    if quality is not None:
+        metadata["quality"] = quality
+    if validation is not None:
+        metadata["validation"] = validation
+        result["validation"] = validation
+    if format_spec is not None or cut_interval is not None:
+        metadata["pipeline"] = {
+            "format": format_spec.name if format_spec is not None else output.suffix.lstrip("."),
+            "cut": (
+                {"start": cut_interval.start, "end": cut_interval.end}
+                if cut_interval is not None
+                else None
+            ),
+        }
+    result["metadata"] = metadata
     if receipt:
         receipt_data = build_receipt(
             output, sources=result["sources"], tracks=result["tracks"], metadata=metadata

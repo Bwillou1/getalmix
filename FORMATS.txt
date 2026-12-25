@@ -1,0 +1,39 @@
+# getalmix output formats
+# Each section defines a container. Codec names are passed as individual
+# arguments to FFmpeg; no shell command is constructed from this file.
+
+[mp4]
+extension = .mp4
+description = MP4 with fast-start metadata for web and QuickTime playback
+remux = true
+video_codec = copy
+audio_codec = copy
+reencode_video = libx264
+reencode_audio = aac
+
+[mkv]
+extension = .mkv
+description = Matroska for multiple tracks and flexible containers
+remux = true
+video_codec = copy
+audio_codec = copy
+reencode_video = libx264
+reencode_audio = aac
+
+[webm]
+extension = .webm
+description = WebM with VP9 video and Opus audio when re-encoding is required
+remux = false
+video_codec = libvpx-vp9
+audio_codec = libopus
+reencode_video = libvpx-vp9
+reencode_audio = libopus
+
+[ts]
+extension = .ts
+description = MPEG transport stream for HLS-compatible output
+remux = true
+video_codec = copy
+audio_codec = copy
+reencode_video = libx264
+reencode_audio = aac

@@ -7,6 +7,8 @@ from getalmix.core.consent import (
     has_consent,
     record_consent,
 )
+from getalmix.core.formats import FormatSpec, get_format, load_formats
+from getalmix.core.pipeline import Cut, normalize_quality, parse_cut
 from getalmix.core.guard import (
     GuardError,
     validate_url,
@@ -27,6 +29,12 @@ from getalmix.core.verifier import (
 
 __all__ = [
     "GuardError",
+    "FormatSpec",
+    "get_format",
+    "load_formats",
+    "Cut",
+    "normalize_quality",
+    "parse_cut",
     "validate_url",
     "validate_output_name",
     "validate_timeout",

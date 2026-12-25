@@ -264,6 +264,10 @@ class UIRequestHandler(BaseHTTPRequestHandler):
             "skill",
             "language",
             "variant",
+            "quality",
+            "format",
+            "cut",
+            "lang",
             "timeout",
             "overwrite",
             "tool",
@@ -285,7 +289,18 @@ class UIRequestHandler(BaseHTTPRequestHandler):
         ):
             raise ValueError("The 'output_dir' field must be a valid local directory.")
 
-        for key in ("output_name", "skill", "language", "variant", "tool", "cookie_file"):
+        for key in (
+            "output_name",
+            "skill",
+            "language",
+            "lang",
+            "variant",
+            "quality",
+            "format",
+            "cut",
+            "tool",
+            "cookie_file",
+        ):
             value = payload.get(key)
             if value is not None and (not isinstance(value, str) or not value.strip()):
                 raise ValueError(f"The '{key}' field must be a non-empty string or null.")

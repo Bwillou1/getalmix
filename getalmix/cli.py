@@ -9,8 +9,10 @@ from pathlib import Path
 from typing import Sequence
 
 from getalmix import __version__
+from getalmix.core.capture import capture as capture_live
 from getalmix.core.consent import ensure_cli_consent
 from getalmix.core.engine import assemble
+from getalmix.core.formats import load_formats
 from getalmix.core.guard import GuardError
 from getalmix.core.registry import SkillNotFoundError, get_registry
 from getalmix.core.verifier import receipt_path_for, sha256_file, verify_digest
@@ -20,20 +22,24 @@ def _assemble_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="getalmix",
         description="Assemble open streams and archives locally with a SHA-256 receipt.",
+        epilog="Additional commands: capture, formats, verify, skills, ui/serve.",
     )
     parser.add_argument("url", help="HTTP(S) URL of the stream or playlist")
     parser.add_argument("-o", "--output-dir", default=".", help="Output directory (default: .)")
     parser.add_argument("-n", "--output-name", help="Output filename")
     parser.add_argument("-s", "--skill", help="Explicit skill name")
-    parser.add_argument("--language", help="HLS audio track language (e.g. fr)")
+    parser.add_argument("--language", "--lang", dest="language", help="Audio track language (e.g. fr)")
     parser.add_argument("--variant", help="HLS variant: index, URI, or BANDWIDTH")
+    parser.add_argument("--quality", help="Source quality: best, worst, or a height such as 720p")
+    parser.add_argument("--format", help="Output container from FORMATS.txt (or auto)")
+    parser.add_argument("--cut", metavar="DEBUT-FIN", help="Output interval, e.g. 00:00:10-00:01:30")
     parser.add_argument("--tool", choices=("ffmpeg", "yt-dlp", "streamlink"), help="External tool to use")
     parser.add_argument(
         "--cookies",
         "--cookie-file",
         dest="cookie_file",
-        metavar="FILE",
-        help="Netscape cookie file for an authorized authenticated download",
+        metavar="FILE|none",
+        help="Explicit local Netscape cookie file, or none (no browser-profile extraction)",
     )
     parser.add_argument("--timeout", type=float, default=30.0, help="Timeout in seconds (default: 30)")
     parser.add_argument("--overwrite", action="store_true", help="Replace an existing output")
@@ -42,6 +48,47 @@ def _assemble_parser() -> argparse.ArgumentParser:
         "--accept-terms",
         action="store_true",
         help="Accept and save the responsible-use terms before assembly",
+    )
+    parser.add_argument(
+        "--interactive",
+        action="store_true",
+        help="Explicitly request the consent prompt; consent is still required",
+    )
+    parser.add_argument("--json", action="store_true", dest="json_output", help="Output the result as JSON")
+    return parser
+
+
+def _capture_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="getalmix capture",
+        description="Capture an authorized live HLS stream with local Streamlink and FFmpeg.",
+    )
+    parser.add_argument("url", help="HTTP(S) URL of an authorized live HLS stream")
+    parser.add_argument("-o", "--output-dir", default=".", help="Output directory (default: .)")
+    parser.add_argument("-n", "--output-name", help="Output filename")
+    parser.add_argument("--format", default="mp4", help="MP4, MKV, or TS (default: mp4)")
+    parser.add_argument("--quality", default="best", help="Streamlink quality (default: best)")
+    parser.add_argument(
+        "--start-at",
+        "--start",
+        dest="start_at",
+        help="Start at an ISO-8601 datetime or local HH:MM[:SS]",
+    )
+    parser.add_argument(
+        "--stop-at",
+        "--end",
+        dest="stop_at",
+        help="Stop at an ISO-8601 datetime or local HH:MM[:SS]",
+    )
+    parser.add_argument("--duration", type=float, help="Capture duration in seconds")
+    parser.add_argument("--timeout", type=float, default=30.0, help="Validation/tool timeout (default: 30)")
+    parser.add_argument("--overwrite", action="store_true", help="Replace an existing output")
+    parser.add_argument("--no-receipt", action="store_true", help="Do not write the JSON receipt")
+    parser.add_argument("--accept-terms", action="store_true", help="Accept and save responsible-use terms")
+    parser.add_argument(
+        "--interactive",
+        action="store_true",
+        help="Explicitly request the consent prompt; consent is still required",
     )
     parser.add_argument("--json", action="store_true", dest="json_output", help="Output the result as JSON")
     return parser
@@ -69,6 +116,33 @@ def _print_skills(as_json: bool = False) -> int:
         for skill in skills:
             kind = "native" if skill["native"] else "external"
             print(f"{skill['name']} [{kind}] - {skill['description']}")
+    return 0
+
+
+def _formats_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="getalmix formats", description="List supported output containers.")
+    parser.add_argument("--formats-file", help="Alternative FORMATS.txt catalog")
+    parser.add_argument("--json", action="store_true", dest="json_output", help="Output the catalog as JSON")
+    return parser
+
+
+def _print_formats(arguments: Sequence[str]) -> int:
+    args = _formats_parser().parse_args(list(arguments))
+    formats = load_formats(args.formats_file)
+    payload = [
+        {
+            "name": spec.name,
+            "extension": spec.extension,
+            "description": spec.description,
+            "remux": spec.remux,
+        }
+        for spec in formats.values()
+    ]
+    if args.json_output:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        for item in payload:
+            print(f"{item['name']}\t{item['extension']}\t{item['description']}")
     return 0
 
 
@@ -120,15 +194,32 @@ def _write_json_consent(text: str) -> None:
     print(text, file=sys.stderr)
 
 
-def _assemble(arguments: Sequence[str]) -> int:
-    args = _assemble_parser().parse_args(list(arguments))
+def _ensure_consent(args: argparse.Namespace) -> None:
     consent_options = {}
     if args.json_output:
         consent_options = {
             "input_func": _read_json_consent,
             "output_func": _write_json_consent,
         }
-    ensure_cli_consent(accept=args.accept_terms, **consent_options)
+    ensure_cli_consent(
+        accept=args.accept_terms,
+        interactive=True if args.interactive else None,
+        **consent_options,
+    )
+
+
+def _assemble(arguments: Sequence[str]) -> int:
+    args = _assemble_parser().parse_args(list(arguments))
+    cookie_file = args.cookie_file
+    if cookie_file is not None:
+        normalized_cookie = cookie_file.strip().lower()
+        if normalized_cookie in {"auto", "chrome", "chromium", "safari", "firefox"}:
+            raise ValueError(
+                "Automatic browser cookie extraction is not supported; "
+                "use --cookies FILE with your own explicit Netscape export."
+            )
+        cookie_file = None if normalized_cookie == "none" else cookie_file
+    _ensure_consent(args)
     result = assemble(
         args.url,
         output_dir=args.output_dir,
@@ -136,11 +227,14 @@ def _assemble(arguments: Sequence[str]) -> int:
         skill=args.skill,
         language=args.language,
         variant=args.variant,
+        quality=args.quality,
+        format=args.format,
+        cut=args.cut,
         timeout=args.timeout,
         overwrite=args.overwrite,
         tool=args.tool,
         receipt=not args.no_receipt,
-        cookie_file=args.cookie_file,
+        cookie_file=cookie_file,
     )
     if args.json_output:
         print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -150,6 +244,35 @@ def _assemble(arguments: Sequence[str]) -> int:
             print(f"SHA-256: {result['sha256']}")
         if result.get("receipt"):
             print(f"Receipt: {result['receipt']}")
+    return 0
+
+
+def _capture(arguments: Sequence[str]) -> int:
+    args = _capture_parser().parse_args(list(arguments))
+    _ensure_consent(args)
+    result = capture_live(
+        args.url,
+        output_dir=args.output_dir,
+        output_name=args.output_name,
+        format=args.format,
+        quality=args.quality,
+        start_at=args.start_at,
+        stop_at=args.stop_at,
+        duration=args.duration,
+        timeout=args.timeout,
+        overwrite=args.overwrite,
+        receipt=not args.no_receipt,
+    )
+    if args.json_output:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        print(f"Output: {result['output']}")
+        if result.get("sha256"):
+            print(f"SHA-256: {result['sha256']}")
+        if result.get("receipt"):
+            print(f"Receipt: {result['receipt']}")
+    if result.get("interrupted"):
+        print("Capture interrupted; the finalized file was validated.", file=sys.stderr)
     return 0
 
 
@@ -169,6 +292,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if command in {"skills", "list-skills"}:
             return _print_skills(as_json="--json" in arguments[1:])
+        if command == "formats":
+            return _print_formats(arguments[1:])
+        if command in {"capture", "record"}:
+            return _capture(arguments[1:])
         if command == "verify":
             return _verify(arguments[1:])
         if command in {"ui", "serve"}:
@@ -183,6 +310,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "assemble":
             arguments = arguments[1:]
         return _assemble(arguments)
+    except KeyboardInterrupt:
+        print("getalmix: interrupted", file=sys.stderr)
+        return 130
     except (GuardError, SkillNotFoundError, RuntimeError, ValueError, OSError, KeyError, TypeError) as exc:
         # Expected user/input/tool failures are concise CLI errors, not tracebacks.
         print(f"getalmix: {exc}", file=sys.stderr)
