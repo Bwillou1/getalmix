@@ -374,11 +374,18 @@ func main() throws {
     let midUpscaledTex = device.makeTexture(descriptor: descMid)!
     let upscaledTex = device.makeTexture(descriptor: desc1080)!
 
-    reader.startReading()
-    writer.startWriting()
+    guard reader.startReading() else {
+        fputs("Reader failed to start: \(reader.error?.localizedDescription ?? "unknown")\n", stderr)
+        exit(1)
+    }
+    guard writer.startWriting() else {
+        fputs("Writer failed to start: \(writer.error?.localizedDescription ?? "unknown")\n", stderr)
+        exit(1)
+    }
     writer.startSession(atSourceTime: .zero)
 
     var frameIndex: UInt32 = 0
+    var frameError: String? = nil
     let w720 = MTLSize(width: 16, height: 16, depth: 1)
     let g720 = MTLSize(width: (inW + 15) / 16, height: (inH + 15) / 16, depth: 1)
     let gMid = MTLSize(width: (outW + 15) / 16, height: (inH + 15) / 16, depth: 1)
@@ -387,7 +394,10 @@ func main() throws {
 
     while let sample = readerOutput.copyNextSampleBuffer() {
         autoreleasepool {
-            guard let inPB = CMSampleBufferGetImageBuffer(sample) else { return }
+            guard let inPB = CMSampleBufferGetImageBuffer(sample) else {
+                frameError = "Frame \(frameIndex): missing CVImageBuffer"
+                return
+            }
             let pts = CMSampleBufferGetPresentationTimeStamp(sample)
 
             var yTexRef: CVMetalTexture?
@@ -396,19 +406,34 @@ func main() throws {
             CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, textureCache, inPB, nil, .rg8Unorm, inW / 2, inH / 2, 1, &uvTexRef)
             guard let yRef = yTexRef, let uvRef = uvTexRef,
                   let yTex = CVMetalTextureGetTexture(yRef),
-                  let uvTex = CVMetalTextureGetTexture(uvRef) else { return }
+                  let uvTex = CVMetalTextureGetTexture(uvRef) else {
+                frameError = "Frame \(frameIndex): failed to bind YUV Metal textures"
+                return
+            }
 
             var outPB: CVPixelBuffer?
-            guard let pool = adaptor.pixelBufferPool else { return }
+            guard let pool = adaptor.pixelBufferPool else {
+                frameError = "Frame \(frameIndex): pixelBufferPool unavailable"
+                return
+            }
             CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &outPB)
-            guard let dstPB = outPB else { return }
+            guard let dstPB = outPB else {
+                frameError = "Frame \(frameIndex): failed to allocate output pixel buffer"
+                return
+            }
 
             var outTexRef: CVMetalTexture?
             CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, textureCache, dstPB, nil, .bgra8Unorm, outW, outH, 0, &outTexRef)
-            guard let oRef = outTexRef, let dstTex = CVMetalTextureGetTexture(oRef) else { return }
+            guard let oRef = outTexRef, let dstTex = CVMetalTextureGetTexture(oRef) else {
+                frameError = "Frame \(frameIndex): failed to bind output Metal texture"
+                return
+            }
 
             guard let cmdBuf = commandQueue.makeCommandBuffer(),
-                  let enc = cmdBuf.makeComputeCommandEncoder() else { return }
+                  let enc = cmdBuf.makeComputeCommandEncoder() else {
+                frameError = "Frame \(frameIndex): failed to create Metal command buffer"
+                return
+            }
 
             // Pass 1: Deblock + Spatial/Temporal Denoise
             enc.setComputePipelineState(denoisePSO)
@@ -442,23 +467,55 @@ func main() throws {
             enc.endEncoding()
             cmdBuf.commit()
             cmdBuf.waitUntilCompleted()
+            if cmdBuf.status == .error {
+                frameError = "Frame \(frameIndex): Metal command error: \(cmdBuf.error?.localizedDescription ?? "unknown")"
+                return
+            }
 
+            let waitDeadline = Date().addingTimeInterval(30.0)
             while !writerInput.isReadyForMoreMediaData {
+                if writer.status == .failed || Date() > waitDeadline {
+                    frameError = "Frame \(frameIndex): writer stalled or failed"
+                    return
+                }
                 Thread.sleep(forTimeInterval: 0.001)
             }
-            adaptor.append(dstPB, withPresentationTime: pts)
+            if !adaptor.append(dstPB, withPresentationTime: pts) {
+                frameError = "Frame \(frameIndex): failed to append pixel buffer: \(writer.error?.localizedDescription ?? "unknown")"
+                return
+            }
 
             swap(&prevCleanTex, &currCleanTex)
             frameIndex += 1
         }
+        if let err = frameError {
+            fputs("Pipeline aborted: \(err)\n", stderr)
+            writer.cancelWriting()
+            exit(1)
+        }
+    }
+
+    if reader.status == .failed {
+        fputs("Reader failed: \(reader.error?.localizedDescription ?? "unknown")\n", stderr)
+        writer.cancelWriting()
+        exit(1)
+    }
+    if frameIndex == 0 {
+        fputs("No frames decoded from input\n", stderr)
+        writer.cancelWriting()
+        exit(1)
     }
 
     writerInput.markAsFinished()
     let sem = DispatchSemaphore(value: 0)
     writer.finishWriting { sem.signal() }
-    sem.wait()
+    if sem.wait(timeout: .now() + 120) == .timedOut {
+        fputs("Writer finishWriting timed out after 120s\n", stderr)
+        writer.cancelWriting()
+        exit(1)
+    }
 
-    if writer.status == .failed {
+    if writer.status != .completed {
         fputs("Writer failed: \(writer.error?.localizedDescription ?? "unknown")\n", stderr)
         exit(1)
     }

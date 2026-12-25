@@ -8,10 +8,11 @@ import platform
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
-from getalmix.core.verifier import build_receipt, sha256_file, write_receipt
+from getalmix.core.verifier import build_receipt, write_receipt
 
 AUDIO_PRE_FILTER = (
     "highpass=f=75,"
@@ -87,6 +88,77 @@ def measure_loudnorm_filter(input_path: Path, ffmpeg_bin: str = "ffmpeg") -> str
     )
 
 
+def _validate_video_output(path: Path) -> None:
+    """Verify the staged output file exists, is non-empty, and has a valid video stream."""
+    if not path.is_file() or path.stat().st_size == 0:
+        raise RuntimeError(f"Staged output is empty or missing: {path}")
+    ffprobe_bin = shutil.which("ffprobe")
+    if ffprobe_bin is None:
+        return
+    proc = subprocess.run(
+        [
+            ffprobe_bin,
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=codec_name,width,height",
+            "-of",
+            "json",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    info = json.loads(proc.stdout or "{}")
+    streams = info.get("streams") or []
+    if not streams or not streams[0].get("width") or not streams[0].get("height"):
+        raise RuntimeError(f"Invalid video stream in staged output: {path}")
+
+
+def _ffmpeg_video_args(res: str, codec: str, sharpness: float) -> tuple[str, list[str], list[str]]:
+    """Build FFmpeg video filtergraph, video codec args, and audio codec args."""
+    scale_map = {
+        "1080p": "scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos+accurate_rnd+full_chroma_int,scale=trunc(iw/2)*2:trunc(ih/2)*2,",
+        "4k": "scale=3840:2160:force_original_aspect_ratio=decrease:flags=lanczos+accurate_rnd+full_chroma_int,scale=trunc(iw/2)*2:trunc(ih/2)*2,",
+        "native": "scale=trunc(iw/2)*2:trunc(ih/2)*2,",
+    }
+    pix_fmt = "yuv422p10le" if codec == "prores" else "yuv420p"
+    vf = (
+        "deblock=filter=weak:block=4:alpha=0.06:beta=0.04,"
+        "hqdn3d=luma_spatial=1.5:chroma_spatial=2.0:luma_tmp=1.5:chroma_tmp=2.0,"
+        f"{scale_map[res]}"
+        f"cas=strength={min(sharpness, 1.0):.2f},"
+        "eq=contrast=1.03:brightness=0.005:saturation=1.05:gamma=1.02,"
+        f"format={pix_fmt}"
+    )
+
+    if codec == "prores":
+        vcodec_args = ["-c:v", "prores_ks", "-profile:v", "2", "-vendor", "apl0"]
+        acodec_args = ["-c:a", "pcm_s24le"]
+    elif codec == "hevc":
+        vcodec_args = ["-c:v", "libx265", "-preset", "fast", "-crf", "20", "-tag:v", "hvc1"]
+        acodec_args = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
+    else:
+        vcodec_args = [
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "17",
+            "-profile:v",
+            "high",
+            "-level:v",
+            "4.1",
+        ]
+        acodec_args = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
+
+    return vf, vcodec_args, acodec_args
+
+
 def enhance_video(
     input_path: str | os.PathLike[str],
     output_path: str | os.PathLike[str] | None = None,
@@ -98,7 +170,7 @@ def enhance_video(
     receipt: bool = False,
     overwrite: bool = False,
 ) -> dict[str, Any]:
-    """Enhance a video with Apple Metal GPU + VideoToolbox (or FFmpeg fallback) and write a SHA-256 receipt."""
+    """Enhance a video with Apple Metal GPU + VideoToolbox (or FFmpeg fallback) atomically."""
     src = Path(input_path).expanduser().resolve()
     if not src.is_file():
         raise FileNotFoundError(f"Input file not found: {src}")
@@ -121,6 +193,8 @@ def enhance_video(
     else:
         dst = Path(output_path).expanduser().resolve()
 
+    if dst == src:
+        raise ValueError(f"Input and output paths must differ: {dst}")
     if dst.exists() and not overwrite:
         raise FileExistsError(f"Output already exists (pass --overwrite): {dst}")
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -134,15 +208,18 @@ def enhance_video(
     res_map = {"1080p": (1920, 1080), "4k": (3840, 2160), "native": (0, 0)}
     out_w, out_h = res_map[res]
 
-    if use_metal:
-        binary = ensure_metal_binary()
-        tmp_video = dst.with_name(f"{dst.stem}_metal_tmp{ext}")
-        audio_args = (
-            ["-c:a", "pcm_s24le"]
-            if codec == "prores"
-            else ["-c:a", "aac_at", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
-        )
-        try:
+    with tempfile.TemporaryDirectory(dir=dst.parent, prefix=".getalmix_enh_") as tmpdir:
+        tmp_dir = Path(tmpdir)
+        staged_out = tmp_dir / f"staged{ext}"
+
+        if use_metal:
+            binary = ensure_metal_binary()
+            tmp_video = tmp_dir / f"metal_video{ext}"
+            audio_args = (
+                ["-c:a", "pcm_s24le"]
+                if codec == "prores"
+                else ["-c:a", "aac_at", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
+            )
             subprocess.run(
                 [str(binary), str(src), str(tmp_video), str(out_w), str(out_h), codec, str(sharpness)],
                 check=True,
@@ -174,39 +251,19 @@ def enhance_video(
             ]
             if ext == ".mp4":
                 mux_cmd += ["-movflags", "+faststart"]
-            mux_cmd.append(str(dst))
+            mux_cmd.append(str(staged_out))
             subprocess.run(mux_cmd, check=True, capture_output=True)
-        finally:
-            if tmp_video.exists():
-                tmp_video.unlink()
-        chosen_backend = f"metal-videotoolbox-{codec}"
-    else:
-        video_chain = (
-            "deblock=filter=weak:block=4:alpha=0.06:beta=0.04,"
-            "hqdn3d=luma_spatial=1.5:chroma_spatial=2.0:luma_tmp=1.5:chroma_tmp=2.0,"
-            "scale=1920:1080:flags=lanczos+accurate_rnd+full_chroma_int,"
-            f"cas=strength={min(sharpness, 1.0):.2f},"
-            "eq=contrast=1.03:brightness=0.005:saturation=1.05:gamma=1.02,"
-            "format=yuv420p"
-        )
-        subprocess.run(
-            [
+            chosen_backend = f"metal-videotoolbox-{codec}"
+        else:
+            video_chain, vcodec_args, acodec_args = _ffmpeg_video_args(res, codec, sharpness)
+            ff_cmd = [
                 ffmpeg_bin,
                 "-y",
                 "-i",
                 str(src),
                 "-vf",
                 video_chain,
-                "-c:v",
-                "libx264",
-                "-preset",
-                "fast",
-                "-crf",
-                "17",
-                "-profile:v",
-                "high",
-                "-level:v",
-                "4.1",
+                *vcodec_args,
                 "-color_primaries",
                 "bt709",
                 "-color_trc",
@@ -217,34 +274,30 @@ def enhance_video(
                 "tv",
                 "-af",
                 audio_chain,
-                "-c:a",
-                "aac",
-                "-b:a",
-                "192k",
-                "-ar",
-                "48000",
-                "-ac",
-                "2",
-                "-movflags",
-                "+faststart",
-                str(dst),
-            ],
-            check=True,
-            capture_output=True,
-        )
-        chosen_backend = "ffmpeg-cpu"
+                *acodec_args,
+            ]
+            if ext == ".mp4":
+                ff_cmd += ["-movflags", "+faststart"]
+            ff_cmd.append(str(staged_out))
+            subprocess.run(ff_cmd, check=True, capture_output=True)
+            chosen_backend = f"ffmpeg-cpu-{codec}"
+
+        _validate_video_output(staged_out)
+        os.replace(staged_out, dst)
 
     result: dict[str, Any] = {
         "input": str(src),
         "output": str(dst),
         "backend": chosen_backend,
+        "res": res,
+        "codec": codec,
         "sharpness": sharpness,
     }
     if receipt:
         receipt_data = build_receipt(
             dst,
             sources=[str(src)],
-            metadata={"skill": "enhance", "backend": chosen_backend, "sharpness": sharpness},
+            metadata={"skill": "enhance", "backend": chosen_backend, "res": res, "codec": codec, "sharpness": sharpness},
         )
         receipt_path = write_receipt(receipt_data)
         result["receipt"] = str(receipt_path)

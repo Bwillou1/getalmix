@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Sequence
@@ -222,7 +223,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "assemble":
             arguments = arguments[1:]
         return _assemble(arguments)
-    except (GuardError, SkillNotFoundError, RuntimeError, ValueError, OSError, KeyError, TypeError) as exc:
+    except (
+        GuardError,
+        SkillNotFoundError,
+        RuntimeError,
+        ValueError,
+        OSError,
+        KeyError,
+        TypeError,
+        subprocess.CalledProcessError,
+    ) as exc:
         # Expected user/input/tool failures are concise CLI errors, not tracebacks.
         print(f"getalmix: {exc}", file=sys.stderr)
         return 1
