@@ -127,7 +127,9 @@ def _enhance(arguments: Sequence[str]) -> int:
         description="Enhance a local video (Apple Metal GPU + VideoToolbox or FFmpeg fallback).",
     )
     parser.add_argument("input", help="Input video file")
-    parser.add_argument("-o", "--output", help="Output MP4 path (default: <input>_enhanced.mp4)")
+    parser.add_argument("-o", "--output", help="Output path (default: <input>_enhanced.mp4/.mov)")
+    parser.add_argument("--res", choices=("1080p", "4k", "native"), default="1080p")
+    parser.add_argument("--codec", choices=("h264", "hevc", "prores"), default="hevc")
     parser.add_argument("--sharpness", type=float, default=0.65, help="CAS sharpness (default: 0.65)")
     parser.add_argument("--backend", choices=("auto", "metal", "ffmpeg"), default="auto")
     parser.add_argument("--overwrite", action="store_true", help="Replace an existing output")
@@ -137,6 +139,8 @@ def _enhance(arguments: Sequence[str]) -> int:
     result = enhance_video(
         args.input,
         args.output,
+        res=args.res,
+        codec=args.codec,
         sharpness=args.sharpness,
         backend=args.backend,
         receipt=not args.no_receipt,

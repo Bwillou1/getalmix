@@ -50,7 +50,7 @@ def ensure_metal_binary() -> Path:
     binary = _metal_binary_path()
     if not binary.is_file() or src.stat().st_mtime > binary.stat().st_mtime:
         subprocess.run(
-            ["swiftc", "-suppress-warnings", str(src), "-o", str(binary)],
+            ["swiftc", "-O", "-suppress-warnings", str(src), "-o", str(binary)],
             check=True,
         )
     return binary
@@ -91,6 +91,8 @@ def enhance_video(
     input_path: str | os.PathLike[str],
     output_path: str | os.PathLike[str] | None = None,
     *,
+    res: str = "1080p",
+    codec: str = "hevc",
     sharpness: float = 0.65,
     backend: str = "auto",
     receipt: bool = True,
@@ -102,6 +104,10 @@ def enhance_video(
         raise FileNotFoundError(f"Input file not found: {src}")
     if backend not in {"auto", "metal", "ffmpeg"}:
         raise ValueError(f"Unsupported backend: {backend}")
+    if res not in {"1080p", "4k", "native"}:
+        raise ValueError(f"Unsupported resolution preset: {res}")
+    if codec not in {"h264", "hevc", "prores"}:
+        raise ValueError(f"Unsupported codec: {codec}")
     if not (0.0 <= sharpness <= 2.0):
         raise ValueError("sharpness must be between 0.0 and 2.0")
 
@@ -109,8 +115,9 @@ def enhance_video(
     if ffmpeg_bin is None:
         raise RuntimeError("ffmpeg is required for audio cleanup and muxing.")
 
+    ext = ".mov" if codec == "prores" else ".mp4"
     if output_path is None:
-        dst = src.with_name(f"{src.stem}_enhanced.mp4")
+        dst = src.with_name(f"{src.stem}_enhanced{ext}")
     else:
         dst = Path(output_path).expanduser().resolve()
 
@@ -124,55 +131,55 @@ def enhance_video(
 
     ln_filter = measure_loudnorm_filter(src, ffmpeg_bin=ffmpeg_bin)
     audio_chain = f"{AUDIO_PRE_FILTER},{ln_filter}"
+    res_map = {"1080p": (1920, 1080), "4k": (3840, 2160), "native": (0, 0)}
+    out_w, out_h = res_map[res]
 
     if use_metal:
         binary = ensure_metal_binary()
-        tmp_video = dst.with_name(f"{dst.stem}_metal_tmp.mp4")
+        tmp_video = dst.with_name(f"{dst.stem}_metal_tmp{ext}")
+        audio_args = (
+            ["-c:a", "pcm_s24le"]
+            if codec == "prores"
+            else ["-c:a", "aac_at", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
+        )
         try:
-            subprocess.run([str(binary), str(src), str(tmp_video), str(sharpness)], check=True)
             subprocess.run(
-                [
-                    ffmpeg_bin,
-                    "-y",
-                    "-i",
-                    str(tmp_video),
-                    "-i",
-                    str(src),
-                    "-map",
-                    "0:v:0",
-                    "-map",
-                    "1:a:0?",
-                    "-c:v",
-                    "copy",
-                    "-color_primaries",
-                    "bt709",
-                    "-color_trc",
-                    "bt709",
-                    "-colorspace",
-                    "bt709",
-                    "-color_range",
-                    "tv",
-                    "-af",
-                    audio_chain,
-                    "-c:a",
-                    "aac",
-                    "-b:a",
-                    "192k",
-                    "-ar",
-                    "48000",
-                    "-ac",
-                    "2",
-                    "-movflags",
-                    "+faststart",
-                    str(dst),
-                ],
+                [str(binary), str(src), str(tmp_video), str(out_w), str(out_h), codec, str(sharpness)],
                 check=True,
-                capture_output=True,
             )
+            mux_cmd = [
+                ffmpeg_bin,
+                "-y",
+                "-i",
+                str(tmp_video),
+                "-i",
+                str(src),
+                "-map",
+                "0:v:0",
+                "-map",
+                "1:a:0?",
+                "-c:v",
+                "copy",
+                "-color_primaries",
+                "bt709",
+                "-color_trc",
+                "bt709",
+                "-colorspace",
+                "bt709",
+                "-color_range",
+                "tv",
+                "-af",
+                audio_chain,
+                *audio_args,
+            ]
+            if ext == ".mp4":
+                mux_cmd += ["-movflags", "+faststart"]
+            mux_cmd.append(str(dst))
+            subprocess.run(mux_cmd, check=True, capture_output=True)
         finally:
             if tmp_video.exists():
                 tmp_video.unlink()
-        chosen_backend = "metal-videotoolbox"
+        chosen_backend = f"metal-videotoolbox-{codec}"
     else:
         video_chain = (
             "deblock=filter=weak:block=4:alpha=0.06:beta=0.04,"

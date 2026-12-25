@@ -231,12 +231,15 @@ kernel void sharpenAndGrade(
 func main() throws {
     let args = CommandLine.arguments
     guard args.count >= 3 else {
-        fputs("Usage: pipeline_C <input.mp4> <output_video_only.mp4> [sharpness=0.65]\n", stderr)
+        fputs("Usage: applemix_metal_bin <input> <output> [width=1920] [height=1080] [codec=h264|hevc|prores] [sharpness=0.65]\n", stderr)
         exit(1)
     }
     let inputURL = URL(fileURLWithPath: args[1])
     let outputURL = URL(fileURLWithPath: args[2])
-    let sharpness: Float = args.count >= 4 ? (Float(args[3]) ?? 0.65) : 0.65
+    let reqW: Int = args.count >= 4 ? (Int(args[3]) ?? 1920) : 1920
+    let reqH: Int = args.count >= 5 ? (Int(args[4]) ?? 1080) : 1080
+    let codecArg: String = args.count >= 6 ? args[5].lowercased() : "h264"
+    let sharpness: Float = args.count >= 7 ? (Float(args[6]) ?? 0.65) : 0.65
 
     try? FileManager.default.removeItem(at: outputURL)
 
@@ -269,8 +272,17 @@ func main() throws {
 
     let inW = Int(videoTrack.naturalSize.width)
     let inH = Int(videoTrack.naturalSize.height)
-    let outW = 1920
-    let outH = 1080
+    // Preserve aspect ratio cleanly (even dimensions for 4:2:0 VideoToolbox)
+    let outW: Int
+    let outH: Int
+    if reqW > 0 && reqH > 0 {
+        let scale = min(Double(reqW) / Double(inW), Double(reqH) / Double(inH))
+        outW = max(2, (Int(round(Double(inW) * scale)) / 2) * 2)
+        outH = max(2, (Int(round(Double(inH) * scale)) / 2) * 2)
+    } else {
+        outW = (inW / 2) * 2
+        outH = (inH / 2) * 2
+    }
 
     // Reader setup
     let reader = try AVAssetReader(asset: asset)
@@ -282,24 +294,56 @@ func main() throws {
     readerOutput.alwaysCopiesSampleData = false
     reader.add(readerOutput)
 
-    // Writer setup (VideoToolbox Hardware H.264 High Profile @ 12 Mbps, BT.709)
-    let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mp4)
-    let videoSettings: [String: Any] = [
-        AVVideoCodecKey: AVVideoCodecType.h264,
-        AVVideoWidthKey: outW,
-        AVVideoHeightKey: outH,
-        AVVideoCompressionPropertiesKey: [
-            AVVideoAverageBitRateKey: 12_000_000,
-            AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
-            AVVideoMaxKeyFrameIntervalKey: 60,
-            AVVideoAllowFrameReorderingKey: true
-        ],
-        AVVideoColorPropertiesKey: [
-            AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
-            AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
-            AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2
+    // Writer setup (VideoToolbox Hardware H.264 / HEVC / ProRes 422, BT.709)
+    let fileType: AVFileType = (codecArg == "prores") ? .mov : .mp4
+    let writer = try AVAssetWriter(outputURL: outputURL, fileType: fileType)
+    let is4K = (outW >= 3840)
+    let videoSettings: [String: Any]
+    if codecArg == "hevc" {
+        videoSettings = [
+            AVVideoCodecKey: AVVideoCodecType.hevc,
+            AVVideoWidthKey: outW,
+            AVVideoHeightKey: outH,
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: is4K ? 18_000_000 : 10_000_000,
+                AVVideoMaxKeyFrameIntervalKey: 60,
+                AVVideoAllowFrameReorderingKey: true
+            ],
+            AVVideoColorPropertiesKey: [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2
+            ]
         ]
-    ]
+    } else if codecArg == "prores" {
+        videoSettings = [
+            AVVideoCodecKey: AVVideoCodecType.proRes422,
+            AVVideoWidthKey: outW,
+            AVVideoHeightKey: outH,
+            AVVideoColorPropertiesKey: [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2
+            ]
+        ]
+    } else {
+        videoSettings = [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: outW,
+            AVVideoHeightKey: outH,
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: is4K ? 24_000_000 : 12_000_000,
+                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+                AVVideoMaxKeyFrameIntervalKey: 60,
+                AVVideoAllowFrameReorderingKey: true
+            ],
+            AVVideoColorPropertiesKey: [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2
+            ]
+        ]
+    }
     let writerInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
     writerInput.expectsMediaDataInRealTime = false
 
