@@ -253,6 +253,7 @@ Planned native skills include vector map tiles. Live capture is available throug
 - Format conversion, cutting, and remuxing use argument lists with `shell=False`; input/output streams are checked with ffprobe before the final file and SHA-256 receipt are published.
 - First assembly requires explicit responsible-use consent in both the CLI and web UI.
 - External commands use argument lists with `shell=False`; no shell interpolation is used. Live capture adds `-nostdin` so FFmpeg cannot confuse media input with interactive commands.
+- Third-party tools (yt-dlp, FFmpeg, Streamlink) are invoked as separate local processes under their own licenses — never imported, linked, or bundled. Texts and roles: [`licenses/NOTICE.md`](licenses/NOTICE.md).
 - Live capture configures no VPN, proxy, Proton profile, shell startup file, or header spoofing. It signals only its child PIDs and validates the finalized output before publication.
 - Downloads and outputs stay on the user's machine.
 - Technical guards and local consent records are best-effort; open-source code and local records can be modified or deleted and are not tamper-proof.
