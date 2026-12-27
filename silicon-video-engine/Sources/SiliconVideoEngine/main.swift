@@ -4,6 +4,10 @@ func printUsage() {
     TerminalUI.banner()
     print("""
 
+      \(TerminalUI.bold(TerminalUI.cyan("APPLE INTELLIGENCE (DIRECT IN TERMINAL)")))
+        \(TerminalUI.green("sve ask"))  "ta question..."              Talk directly to Apple Intelligence (local, free)
+        \(TerminalUI.green("sve chat"))                               Interactive chat session with Apple Intelligence
+
       \(TerminalUI.bold(TerminalUI.cyan("CORE & HARDWARE")))
         \(TerminalUI.green("sve info"))                              Hardware, Metal, VideoToolbox ML & LLM profile
         \(TerminalUI.green("sve bench")) [--dur 3]                   Stress-test 1080p60, 4K60 & MetalFX 4K
@@ -95,6 +99,18 @@ struct SVEEntry {
             switch cmd {
             case "info":
                 HardwareProfile.detect().printReport()
+
+            case "ask":
+                let q = CommandLine.arguments.dropFirst(2).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !q.isEmpty else {
+                    TerminalUI.err("Usage: sve ask \"ta question ici\"")
+                    return
+                }
+                let answer = try await AppleLLMEngine.askDirect(question: q)
+                print("  \(TerminalUI.bold(TerminalUI.purple("ai ›"))) \(answer)")
+
+            case "chat":
+                try await AppleLLMEngine.runInteractiveChat()
 
             case "sim":
                 let mode = SimMode(name: flags["mode"] ?? "nebula") ?? .nebula

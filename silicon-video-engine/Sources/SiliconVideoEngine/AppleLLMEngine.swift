@@ -129,6 +129,43 @@ public enum AppleLLMEngine {
         return outParts.joined(separator: "\n\n")
     }
 
+    public static func askDirect(question: String, systemPrompt: String = "You are a helpful, concise assistant. Reply in the same language as the user.") async throws -> String {
+        return try await askLocalModel(instructions: systemPrompt, prompt: question)
+    }
+
+    public static func runInteractiveChat() async throws {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *) {
+            let model = SystemLanguageModel.default
+            guard case .available = model.availability else {
+                TerminalUI.err("Apple Intelligence unavailable: \(model.availability). Enable it in System Settings.")
+                return
+            }
+            TerminalUI.banner()
+            print("  \(TerminalUI.bold(TerminalUI.cyan("Apple Intelligence Chat"))) \(TerminalUI.dim("(type 'exit' to quit)"))\n")
+            let session = LanguageModelSession(instructions: "You are a helpful, concise video & general assistant. Reply in the same language as the user.")
+            while true {
+                print("  \(TerminalUI.bold(TerminalUI.green("you ›"))) ", terminator: "")
+                fflush(stdout)
+                guard let line = readLine()?.trimmingCharacters(in: .whitespacesAndNewlines) else { break }
+                if line.isEmpty { continue }
+                if line.lowercased() == "exit" || line.lowercased() == "quit" || line.lowercased() == "q" {
+                    TerminalUI.ok("Bye!")
+                    break
+                }
+                do {
+                    let resp = try await session.respond(to: line)
+                    print("  \(TerminalUI.bold(TerminalUI.purple("ai  ›"))) \(resp.content)\n")
+                } catch {
+                    TerminalUI.err("Error: \(error.localizedDescription)")
+                }
+            }
+            return
+        }
+        #endif
+        TerminalUI.err("Apple FoundationModels requires macOS 26.0+ on Apple Silicon.")
+    }
+
     public static func planEditCommand(request: String, inputPath: String, outputPath: String) async throws -> String {
         let instructions = """
         You convert natural-language video editing requests into exact CLI commands for `sve` (Silicon Video Engine).

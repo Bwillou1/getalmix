@@ -13,16 +13,27 @@
 
 Full reproducible logs and hardware specs: **[`silicon-video-engine/BENCHMARKS.md`](silicon-video-engine/BENCHMARKS.md)**.
 
-### Quick Start — Native Apple Silicon Engine (`sve`)
+### Ultra-Simple Quick Start (Mac M1–M4)
 
 ```bash
 cd silicon-video-engine
 swift build -c release
-.build/release/sve info
-.build/release/sve automaster --in input.mp4 --out master_4k.mp4 --lut tealorange --denoise 0.5 --res 4k
+
+# 1. Interactive arrow-key menu (easiest way)
+brew install gum && ./sve-menu.sh
+
+# 2. Talk directly to Apple Intelligence inside your Terminal (local & free)
+.build/release/sve ask "What is HDR in 2 sentences?"
+.build/release/sve chat
+
+# 3. Turn any video into a denoised cinema 4K master
+.build/release/sve automaster --in video.mp4 --out master_4k.mp4
+
+# 4. Turn any horizontal video into a 9:16 Short/Reel with subtitles & AI title
+.build/release/sve shorts --in video.mp4 --out short.mp4 --meta
 ```
 
-See [`silicon-video-engine/README.md`](silicon-video-engine/README.md) for all commands (`enhance`, `turbo`, `interpolate`, `superres`, `motionblur`, `denoise-ml`, `assemble`, `master-audio`, `cut`, `smartcrop`, `captions`, `capture`, `stream`, `fetch`).
+See [`silicon-video-engine/README.md`](silicon-video-engine/README.md) for all advanced commands (`enhance`, `turbo`, `interpolate`, `superres`, `motionblur`, `denoise-ml`, `assemble`, `master-audio`, `cut`, `autocut-silence`, `burn-subs`, `smartcrop`, `captions`, `ai`, `ai-auto`, `capture`, `stream`, `fetch`).
 
 ---
 

@@ -42,12 +42,32 @@ Moteur vidéo natif **100 % Apple Silicon (M1–M4, optimisé M4)** écrit en **
 
 ---
 
-## Compilation & Utilisation
+## Démarrage ultra-simple (5 commandes à retenir)
 
 ```bash
 cd silicon-video-engine
 swift build -c release
 
+# 1. Menu interactif coloré (le plus facile — flèches du clavier)
+brew install gum && ./sve-menu.sh
+
+# 2. Parler directement à Apple Intelligence dans le Terminal (local, gratuit)
+.build/release/sve ask "Explique-moi c'est quoi HDR en 2 phrases"
+.build/release/sve chat
+
+# 3. Sublimer une vidéo en 4K (Débruitage ML + MetalFX 4K + Look Cinéma)
+.build/release/sve automaster --in ma_video.mp4 --out master_4k.mp4
+
+# 4. Transformer une vidéo en Short/Reel 9:16 avec sous-titres & titre IA
+.build/release/sve shorts --in ma_video.mp4 --out short.mp4 --meta
+
+# 5. Voir les infos & vitesses de ton Mac M1–M4
+.build/release/sve info
+```
+
+## Toutes les commandes avancées
+
+```bash
 # Profil matériel & capacités ML M4
 .build/release/sve info
 
