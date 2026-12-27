@@ -1,76 +1,44 @@
 import Foundation
 
 func printUsage() {
+    TerminalUI.banner()
     print("""
-    Silicon Video Engine (SVE) — Native Apple Silicon (M1–M4) Metal + VideoToolbox Engine
 
-    USAGE:
-      sve info
-          Show M1–M4 SoC, Metal GPU, Unified Memory, and VideoToolbox hardware capabilities.
+      \(TerminalUI.bold(TerminalUI.cyan("CORE & HARDWARE")))
+        \(TerminalUI.green("sve info"))                              Hardware, Metal, VideoToolbox ML & LLM profile
+        \(TerminalUI.green("sve bench")) [--dur 3]                   Stress-test 1080p60, 4K60 & MetalFX 4K
 
-      sve sim --mode <nebula|caustics|quantum|raymarch|cymatics> --out <file.mp4> [--res 1080p|4k] [--fps 60] [--dur 5] [--codec hevc|hevc10|h264|prores422]
-          Run real-time Metal 3 GPU procedural simulation (including 3D SDF Raymarching & Cymatics) on M4.
+      \(TerminalUI.bold(TerminalUI.cyan("VIDEO STUDIO & GPU (100% NATIVE)")))
+        \(TerminalUI.green("sve automaster")) --in <a> --out <b>       1-click: ML Denoise → MetalFX 4K + 3D LUT + ACES + CAS
+        \(TerminalUI.green("sve shorts"))     --in <a> --out <b>       1-click Viral Reel: Denoise → 9:16 Vision → Subs → LUT → AI Meta
+        \(TerminalUI.green("sve enhance"))    --in <a> --out <b>       MetalFX upscale, 3D LUT (.cube), bloom, ACES & CAS
+        \(TerminalUI.green("sve turbo"))      --in <a> --out <b>       Parallel multi-engine GOP-chunk transcoder
+        \(TerminalUI.green("sve sim"))        --mode <m> --out <b>     nebula | caustics | quantum | raymarch | cymatics
+        \(TerminalUI.green("sve burn-subs"))  --in <a> --srt <s> --out <b>  GPU-animated CoreText pill subtitles on Metal 3
 
-      sve enhance --in <input.mp4> --out <output.mp4> [--res 4k|1080p] [--lut kodak2383|tealorange|cyberneon|noir|file.cube] [--sharpen 0.4] [--denoise 0.0] [--bloom 0.0] [--filmic 0.3] [--codec hevc|hevc10|h264|prores422]
-          GPU-accelerated MetalFX upscale, 3D LUT (.cube), bilateral denoise, bloom, ACES filmic, and CAS sharpening.
+      \(TerminalUI.bold(TerminalUI.cyan("EDITING & AUDIO")))
+        \(TerminalUI.green("sve cut"))              --in <a> --out <b> --start <s> --end <e>
+        \(TerminalUI.green("sve autocut-silence"))  --in <a> --out <b> [--db -35] [--min-silence 0.45]
+        \(TerminalUI.green("sve scenes"))           --in <a> [--threshold 0.20]
+        \(TerminalUI.green("sve beats"))            --in <a> [--db -12.0]
+        \(TerminalUI.green("sve master-audio"))     --in <a> --out <b.m4a>
+        \(TerminalUI.green("sve assemble"))         --project <j.json> | --sim <m> --audio <a> --title <t> --out <b>
 
-      sve turbo --in <input.mp4> --out <output.mp4> [--workers 4] [--res 4k|1080p] [--lut kodak2383|file.cube] [--bloom 0.2] [--sharpen 0.4]
-          Av1an-style Parallel Multi-Engine GOP-Chunk Transcoder (saturates M4 CPU + GPU + VideoToolbox concurrently).
+      \(TerminalUI.bold(TerminalUI.cyan("APPLE ML, AI & LLM (ON-DEVICE)")))
+        \(TerminalUI.green("sve interpolate"))  --in <a> --out <b> [--factor 2] [--slowmo]
+        \(TerminalUI.green("sve superres"))     --in <a> --out <b> [--scale 2]
+        \(TerminalUI.green("sve motionblur"))   --in <a> --out <b> [--strength 55]
+        \(TerminalUI.green("sve denoise-ml"))   --in <a> --out <b> [--strength 0.65]
+        \(TerminalUI.green("sve smartcrop"))    --in <a> --out <b>     Vision Neural Engine 16:9 → 9:16
+        \(TerminalUI.green("sve captions"))     --in <a> --out <s.srt> [--locale fr-FR]
+        \(TerminalUI.green("sve ai"))           --task <summary|chapters|meta|translate|edit> --in <f>
+        \(TerminalUI.green("sve ai-auto"))      --in <a> --out <b> --prompt "..." [--yes]
 
-      sve interpolate --in <input.mp4> --out <smooth.mp4> [--factor 2] [--slowmo]
-          Apple Silicon Hardware ML Optical-Flow Frame Interpolation (VTFrameRateConversion: 30->60/120fps up to 8K).
-
-      sve superres --in <lowres.mp4> --out <ml_hd.mp4> [--scale 2]
-          Apple Silicon Hardware Neural Engine ML Super-Resolution (VTLowLatencySuperResolutionScaler).
-
-      sve motionblur --in <input.mp4> --out <cinema.mp4> [--strength 55]
-          Apple Silicon Hardware Optical-Flow Cinema Motion Blur (VTMotionBlur).
-
-      sve denoise-ml --in <noisy.mp4> --out <clean.mp4> [--strength 0.65]
-          Apple Silicon Hardware Multi-Frame Temporal Noise Filter (VTTemporalNoiseFilter).
-
-      sve automaster --in <raw.mp4> --out <cinema_4k.mp4> [--lut kodak2383] [--denoise 0.5] [--res 4k]
-          1-command Hollywood Studio AI Pipeline: Hardware Temporal ML Denoise -> MetalFX 4K + 3D LUT + ACES + CAS.
-
-      sve cut --in <input.mp4> --out <output.mp4> --start <sec> --end <sec>
-          Frame-accurate Smart Cut (0ms drift: VideoToolbox boundary + lossless interior stream copy).
-
-      sve scenes --in <input.mp4> [--threshold 0.30]
-          Automatic scene-change detection with frame numbers and timestamps.
-
-      sve beats --in <input.mp4> [--db -12.0]
-          Accelerate (vDSP) vectorized audio beat/energy peak detection for beat-synced cutting.
-
-      sve displays
-          Enumerate displays & windows available for zero-copy ScreenCaptureKit 60fps capture.
-
-      sve capture --out <screen.mp4> [--dur 5] [--fps 60] [--enhance]
-          60fps ScreenCaptureKit Retina display capture -> optional Metal 3 enhancement -> HEVC VideoToolbox.
-
-      sve smartcrop --in <landscape.mp4> --out <vertical.mp4>
-          Vision Neural Engine subject tracking to convert 16:9 landscape into 9:16 vertical (1080x1920).
-
-      sve captions --in <video.mp4> --out <subs.srt> [--locale fr-FR]
-          On-device Apple Speech transcription into timed .srt subtitles.
-
-      sve ai --task <summary|chapters|meta|translate|edit> --in <file.srt|video.mp4> [--out <file>] [--lang French] [--prompt "..."] [--locale fr-FR]
-          On-device Apple FoundationModels LLM assistant (summarize, chapters, title/tags, translate SRT, or prompt-to-edit).
-
-      sve assemble --project <timeline.json> --out <master.mp4>
-      sve assemble --sim <mode> [--video <clip.mp4>] [--image <overlay.png>] [--audio <music.m4a>] [--title "Text"] --out <master.mp4>
-          Multi-track GPU Video + Image + Audio-Reactive Metal Sim (vDSP FFT) + Vector Title + Audio Mix assembly.
-
-      sve master-audio --in <audio.m4a> --out <mastered.m4a> [--bass 3.5] [--presence 2.5] [--air 2.0]
-          AVAudioEngine offline studio audio mastering (3-band broadcast EQ).
-
-      sve fetch --url <https://...> --out <file.mp4> [--workers 8] [--enhance-4k]
-          100% Native URLSession HTTP/3 multi-connection & parallel HLS (.m3u8) fetcher.
-
-      sve stream --mode <nebula|caustics|quantum> [--port 8787] [--res 720p|1080p] [--fps 60] [--bitrate 8000] [--dur 10]
-          100% Native Metal GPU -> VideoToolbox VTCompressionSession -> Network.framework live stream.
-
-      sve bench [--dur 3]
-          Run M4 GPU + VideoToolbox stress-test simulations (1080p60 & 4K60) and report FPS, ms/frame, and throughput.
+      \(TerminalUI.bold(TerminalUI.cyan("CAPTURE, STREAM & FETCH")))
+        \(TerminalUI.green("sve displays"))                          List ScreenCaptureKit displays & windows
+        \(TerminalUI.green("sve capture"))   --out <b> [--dur 5] [--fps 60] [--enhance]
+        \(TerminalUI.green("sve stream"))    --mode <m> [--port 8787] [--res 720p] [--fps 60]
+        \(TerminalUI.green("sve fetch"))     --url <u> --out <b> [--workers 8] [--enhance-4k]
     """)
 }
 
@@ -313,9 +281,178 @@ struct SVEEntry {
 
                 if let savePath = flags["out"], task != "edit" && task != "prompt" {
                     try result.write(toFile: savePath, atomically: true, encoding: .utf8)
-                    print("✅ Saved AI output -> \(savePath)\n")
+                    TerminalUI.ok("Saved AI output → \(savePath)")
                 }
                 print(result)
+
+            case "ai-auto":
+                guard let input = flags["in"], let out = flags["out"], let promptText = flags["prompt"] else {
+                    TerminalUI.err("Usage: sve ai-auto --in <in.mp4> --out <out.mp4> --prompt \"...\" [--yes]")
+                    return
+                }
+                TerminalUI.banner()
+                TerminalUI.step(1, 3, "Planning command with Apple FoundationModels on-device...")
+                let plan = try await AppleLLMEngine.planEditCommand(request: promptText, inputPath: input, outputPath: out)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .components(separatedBy: .newlines)
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { $0.hasPrefix("sve ") || $0.hasPrefix(".build/release/sve ") }
+
+                guard let firstCmd = plan.first else {
+                    TerminalUI.err("Could not generate a valid sve command from prompt.")
+                    return
+                }
+                TerminalUI.box(title: "AI EDIT PLAN", rows: [
+                    ("Prompt", promptText),
+                    ("Command", firstCmd)
+                ])
+
+                let autoYes = flags["yes"] == "true" || flags["y"] == "true"
+                var proceed = autoYes
+                if !autoYes {
+                    print("  Execute this command? [y/N]: ", terminator: "")
+                    fflush(stdout)
+                    let ans = readLine()?.lowercased() ?? "n"
+                    proceed = (ans == "y" || ans == "yes" || ans == "oui")
+                }
+                guard proceed else {
+                    TerminalUI.warn("Cancelled by user.")
+                    return
+                }
+
+                TerminalUI.step(2, 3, "Executing planned command...")
+                let exePath = CommandLine.arguments[0]
+                let stripped = firstCmd
+                    .replacingOccurrences(of: ".build/release/sve ", with: "")
+                    .replacingOccurrences(of: "sve ", with: "")
+                let cmdArgs = stripped.split(separator: " ").map(String.init)
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: exePath)
+                proc.arguments = cmdArgs
+                try proc.run()
+                proc.waitUntilExit()
+                if proc.terminationStatus == 0 {
+                    TerminalUI.step(3, 3, TerminalUI.green("AI-Auto pipeline completed!"))
+                } else {
+                    TerminalUI.err("Command exited with code \(proc.terminationStatus)")
+                }
+
+            case "autocut-silence":
+                guard let input = flags["in"], let out = flags["out"] else {
+                    TerminalUI.err("Usage: sve autocut-silence --in <in.mp4> --out <out.mp4> [--db -35] [--min-silence 0.45]")
+                    return
+                }
+                let db = Float(flags["db"] ?? "-35.0") ?? -35.0
+                let minSil = Double(flags["min-silence"] ?? "0.45") ?? 0.45
+                TerminalUI.banner()
+                TerminalUI.step(1, 2, "Scanning audio energy with Accelerate vDSP (threshold=\(db) dBFS, minSilence=\(minSil)s)...")
+                let res = try await StudioWowEngine.autoCutSilence(inputPath: input, outputPath: out, thresholdDB: db, minSilenceSeconds: minSil)
+                TerminalUI.step(2, 2, "Stitched active segments natively via AVMutableComposition")
+                TerminalUI.box(title: "AUTOCUT-SILENCE RESULT", rows: [
+                    ("Original", String(format: "%.2f s", res.originalDuration)),
+                    ("Kept", String(format: "%.2f s (%d segments)", res.keptDuration, res.segmentsKept)),
+                    ("Removed", TerminalUI.green(String(format: "%.2f s (%.0f%% tighter)", res.removedDuration, (res.removedDuration / max(res.originalDuration, 0.01)) * 100))),
+                    ("Elapsed", String(format: "%.2f s", res.elapsedSeconds)),
+                    ("Output", res.outputPath)
+                ])
+
+            case "burn-subs":
+                guard let input = flags["in"], let srt = flags["srt"], let out = flags["out"] else {
+                    TerminalUI.err("Usage: sve burn-subs --in <in.mp4> --srt <subs.srt> --out <out.mp4> [--lut tealorange]")
+                    return
+                }
+                TerminalUI.banner()
+                TerminalUI.step(1, 1, "Burning animated CoreText pill subtitles on Metal 3 GPU...")
+                let stats = try await StudioWowEngine.burnSubtitles(
+                    inputPath: input, srtPath: srt, outputPath: out,
+                    lutPresetOrPath: flags["lut"],
+                    sharpen: Float(flags["sharpen"] ?? "0.25") ?? 0.25
+                )
+                TerminalUI.ok(String(format: "Burn-Subs complete: %d frames @ %.1f FPS (%.2fs, %@) → %@",
+                                     stats.framesRendered, stats.averageFPS, stats.elapsedSeconds, formatBytes(stats.outputBytes), out))
+
+            case "shorts":
+                guard let input = flags["in"], let out = flags["out"] else {
+                    TerminalUI.err("Usage: sve shorts --in <landscape.mp4> --out <reel_9_16.mp4> [--srt subs.srt] [--lut tealorange] [--denoise 0.4] [--locale fr-FR] [--meta]")
+                    return
+                }
+                let lut = flags["lut"] ?? "tealorange"
+                let dn = Float(flags["denoise"] ?? "0.0") ?? 0.0
+                let loc = flags["locale"] ?? "fr-FR"
+                let t0 = CFAbsoluteTimeGetCurrent()
+                TerminalUI.banner()
+                print("  \(TerminalUI.bold(TerminalUI.pink("VIRAL REEL GENERATOR — 1-CLICK 9:16 STUDIO PIPELINE")))\n")
+
+                var currentVideo = input
+                let tmpDN = NSTemporaryDirectory() + "sve_sh_dn_\(UUID().uuidString).mp4"
+                let tmpCrop = NSTemporaryDirectory() + "sve_sh_crop_\(UUID().uuidString).mp4"
+                let tmpSRT = NSTemporaryDirectory() + "sve_sh_\(UUID().uuidString).srt"
+                defer {
+                    try? FileManager.default.removeItem(atPath: tmpDN)
+                    try? FileManager.default.removeItem(atPath: tmpCrop)
+                    try? FileManager.default.removeItem(atPath: tmpSRT)
+                }
+
+                // 1) Optional ML Temporal Denoise
+                if dn > 0.01 {
+                    if #available(macOS 26.0, *) {
+                        TerminalUI.step(1, 4, "Hardware ML Temporal Denoise (strength=\(dn))...")
+                        let s1 = try await AppleNeuralVideoProcessor.denoiseTemporalML(inputPath: currentVideo, outputPath: tmpDN, strength: dn)
+                        TerminalUI.ok(String(format: "%d frames @ %.1f FPS", s1.framesRendered, s1.averageFPS))
+                        currentVideo = tmpDN
+                    }
+                } else {
+                    TerminalUI.step(1, 4, "ML Denoise skipped (pass --denoise 0.4 to enable)")
+                }
+
+                // 2) Vision Neural Engine SmartCrop 16:9 -> 9:16
+                TerminalUI.step(2, 4, "Vision Neural Engine SmartCrop 16:9 → 9:16 (1080×1920)...")
+                let croppedFrames = try await SmartCropAndSpeech.smartCropVertical(inputPath: currentVideo, outputPath: tmpCrop)
+                TerminalUI.ok("Tracked & cropped \(croppedFrames) frames")
+
+                // 3) Transcribe or load SRT subtitles
+                var srtToBurn: String? = flags["srt"]
+                if srtToBurn == nil {
+                    TerminalUI.step(3, 4, "Transcribing speech on-device (\(loc))...")
+                    if let count = try? await SmartCropAndSpeech.generateCaptionsSRT(inputPath: input, outputSRTPath: tmpSRT, localeID: loc), count > 0 {
+                        srtToBurn = tmpSRT
+                        TerminalUI.ok("Generated \(count) subtitle cues")
+                    } else {
+                        TerminalUI.warn("No speech detected or permission unavailable — continuing without captions")
+                    }
+                } else {
+                    TerminalUI.step(3, 4, "Using provided subtitles: \(srtToBurn!)")
+                }
+
+                // 4) Final GPU pass: 3D LUT + Animated Pill Subtitles (or LUT enhance)
+                TerminalUI.step(4, 4, "Applying 3D LUT (\(lut)) + GPU Burn-Subs → \(out)...")
+                if let srtFile = srtToBurn {
+                    let s4 = try await StudioWowEngine.burnSubtitles(inputPath: tmpCrop, srtPath: srtFile, outputPath: out, lutPresetOrPath: lut, sharpen: 0.35)
+                    TerminalUI.ok(String(format: "Final reel rendered: %d frames @ %.1f FPS", s4.framesRendered, s4.averageFPS))
+                } else {
+                    let metal = try MetalProcessor()
+                    try metal.loadLUT(presetOrPath: lut, intensity: 0.85)
+                    let vt = VideoToolboxEngine(metal: metal)
+                    var g = GradeConfig()
+                    g.sharpen = 0.35
+                    g.filmic = 0.2
+                    let s4 = try await vt.enhanceVideo(inputPath: tmpCrop, outputPath: out, grade: g, codec: .hevc)
+                    TerminalUI.ok(String(format: "Final reel rendered: %d frames @ %.1f FPS", s4.framesRendered, s4.averageFPS))
+                }
+
+                let total = CFAbsoluteTimeGetCurrent() - t0
+                TerminalUI.box(title: "SHORTS COMPLETE", rows: [
+                    ("Total Time", TerminalUI.green(String(format: "%.2f s", total))),
+                    ("Resolution", "1080×1920 (9:16 Vertical)"),
+                    ("LUT Look", lut),
+                    ("Output", out)
+                ])
+
+                if flags["meta"] == "true", let srtFile = srtToBurn,
+                   let srtText = try? String(contentsOfFile: srtFile, encoding: .utf8),
+                   let meta = try? await AppleLLMEngine.generateMetadata(transcript: srtText, language: "French") {
+                    print("\n  \(TerminalUI.bold(TerminalUI.purple("🤖 AI METADATA (Apple FoundationModels)")))\n\(meta)\n")
+                }
 
             case "assemble":
                 guard let out = flags["out"] else {

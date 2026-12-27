@@ -35,7 +35,9 @@ Moteur vidéo natif **100 % Apple Silicon (M1–M4, optimisé M4)** écrit en **
 - **`ScreenCaptureEngine.swift`** : Capture écran Retina 60 FPS (`ScreenCaptureKit`) avec amélioration Metal optionnelle en direct.
 - **`LiveStreamEngine.swift`** : Streaming matériel H.264 temps réel (`VTCompressionSession` + `Network.framework` `NWListener`).
 - **`SmartCropAndSpeech.swift`** : Recadrage automatique `16:9 → 9:16` par suivi de saillance (`Vision` Neural Engine) et sous-titres `.srt` sur appareil (`Speech`).
-- **`AppleLLMEngine.swift`** : LLM **Apple `FoundationModels` sur appareil** (zéro clé API, zéro serveur) pour résumer (`summary`), chapitrer (`chapters`), générer titre/description/hashtags (`meta`), traduire des `.srt` (`translate`) et convertir une consigne en français/anglais en commande `sve` exécutable (`edit`).
+- **`AppleLLMEngine.swift`** : LLM **Apple `FoundationModels` sur appareil** (zéro clé API, zéro serveur) pour résumer (`summary`), chapitrer (`chapters`), générer titre/description/hashtags (`meta`), traduire des `.srt` (`translate`), planifier (`ai --task edit`) et **exécuter automatiquement** (`ai-auto`) un montage en langage naturel.
+- **`StudioWowEngine.swift`** : Générateur 1-clic **`sve shorts`** (`16:9 → 9:16` + débruitage ML + sous-titres GPU + 3D LUT + métadonnées IA), incrustation GPU **`sve burn-subs`** (pastilles `CoreText` animées sur Metal 3), et suppression automatique des silences **`sve autocut-silence`** (`Accelerate vDSP`).
+- **`TerminalUI.swift`** : Interface terminal colorée ANSI (bannières, encadrés, badges d’état, barres de progression en direct avec FPS).
 - **`NativeMediaFetchEngine.swift`** : Téléchargement réseau natif `URLSession` HTTP/3 multi-connexions et flux HLS (`.m3u8`) en parallèle avec sélection automatique de la meilleure qualité.
 
 ---
@@ -81,6 +83,12 @@ swift build -c release
 .build/release/sve ai --task meta --in subs.srt --lang French
 .build/release/sve ai --task translate --in subs.srt --lang English --out subs_en.srt
 .build/release/sve ai --task edit --in raw.mp4 --out out_4k.mp4 --prompt "applique kodak 2383 avec débruitage et exporte en 4k"
+.build/release/sve ai-auto --in raw.mp4 --out out_4k.mp4 --prompt "ameliore en 1080p avec un look kodak 2383" --yes
+
+# Mode 1-clic Viral Reel 9:16, sous-titres GPU animés & suppression auto des silences
+.build/release/sve shorts --in landscape.mp4 --out viral_9_16.mp4 --lut tealorange --denoise 0.4 --meta
+.build/release/sve burn-subs --in video.mp4 --srt subs.srt --out video_subs.mp4 --lut tealorange
+.build/release/sve autocut-silence --in podcast.mp4 --out tight.mp4 --db -35 --min-silence 0.45
 .build/release/sve capture --out ecran.mp4 --dur 10 --fps 60 --enhance
 .build/release/sve stream --mode raymarch --res 720p --fps 60 --dur 30 --port 8787
 

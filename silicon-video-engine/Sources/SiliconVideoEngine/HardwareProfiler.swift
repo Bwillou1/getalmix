@@ -91,26 +91,23 @@ public struct HardwareProfile: Sendable {
     public func printReport() {
         let neural = AppleNeuralVideoProcessor.detectCapabilities()
         let llm = AppleLLMEngine.availabilityStatus()
-        print("""
-        ╔══════════════════════════════════════════════════════════════════╗
-        ║          SILICON VIDEO ENGINE (SVE) — HARDWARE PROFILE          ║
-        ╠══════════════════════════════════════════════════════════════════╣
-          CPU / SoC        : \(cpuBrand) (\(generation.rawValue))
-          Logical Cores    : \(logicalCores)
-          Unified Memory   : \(String(format: "%.1f", unifiedMemoryGB)) GB (Zero-Copy: \(hasUnifiedMemory ? "YES" : "NO"))
-          Metal GPU        : \(gpuName)
-          GPU Working Set  : \(String(format: "%.2f", maxWorkingSetGB)) GB
-          Dynamic Caching  : \(generation.supportsDynamicCaching ? "YES (M3/M4)" : "NO")
-          AV1 HW Decode    : \(generation.supportsAV1HardwareDecode ? "YES (M3/M4)" : "NO")
-          HEVC HW Engine   : \(supportsHEVCHardwareEncode ? "YES (VideoToolbox)" : "NO")
-          ProRes HW Engine : \(supportsProResHardwareEncode ? "YES (Media Engine)" : "NO")
-          ML Frame Interp  : \(neural.frameRateConversion ? "YES (VTFrameRateConversion 8K)" : "NO")
-          ML Super-Res     : \(neural.superResolution ? "YES (VT SuperResolution Scaler)" : "NO")
-          ML Motion Blur   : \(neural.motionBlur ? "YES (VT Optical-Flow MotionBlur)" : "NO")
-          ML Temp Denoise  : \(neural.temporalDenoise ? "YES (VT TemporalNoiseFilter)" : "NO")
-          On-Device LLM    : \(llm.message)
-          In-Flight Frames : \(generation.optimalInFlightFrames) (async triple/quad buffering)
-        ╚══════════════════════════════════════════════════════════════════╝
-        """)
+        TerminalUI.banner()
+        TerminalUI.box(title: "HARDWARE PROFILE", rows: [
+            ("CPU / SoC", "\(cpuBrand) (\(generation.rawValue))"),
+            ("Logical Cores", "\(logicalCores)"),
+            ("Unified Memory", "\(String(format: "%.1f", unifiedMemoryGB)) GB (Zero-Copy: \(hasUnifiedMemory ? TerminalUI.green("YES") : TerminalUI.red("NO")))"),
+            ("Metal GPU", gpuName),
+            ("GPU Working Set", "\(String(format: "%.2f", maxWorkingSetGB)) GB"),
+            ("Dynamic Caching", generation.supportsDynamicCaching ? TerminalUI.green("YES (M3/M4)") : "NO"),
+            ("AV1 HW Decode", generation.supportsAV1HardwareDecode ? TerminalUI.green("YES (M3/M4)") : "NO"),
+            ("HEVC HW Engine", supportsHEVCHardwareEncode ? TerminalUI.green("YES (VideoToolbox)") : "NO"),
+            ("ProRes HW Engine", supportsProResHardwareEncode ? TerminalUI.green("YES (Media Engine)") : "NO"),
+            ("ML Frame Interp", neural.frameRateConversion ? TerminalUI.green("YES (VTFrameRateConversion 8K)") : "NO"),
+            ("ML Super-Res", neural.superResolution ? TerminalUI.green("YES (VT SuperResolution Scaler)") : "NO"),
+            ("ML Motion Blur", neural.motionBlur ? TerminalUI.green("YES (VT Optical-Flow MotionBlur)") : "NO"),
+            ("ML Temp Denoise", neural.temporalDenoise ? TerminalUI.green("YES (VT TemporalNoiseFilter)") : "NO"),
+            ("On-Device LLM", llm.available ? TerminalUI.green(llm.message) : TerminalUI.yellow(llm.message)),
+            ("In-Flight Frames", "\(generation.optimalInFlightFrames) (async quad buffering)")
+        ])
     }
 }
