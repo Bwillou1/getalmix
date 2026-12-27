@@ -30,7 +30,8 @@ let package = Package(
                 .linkedFramework("ScreenCaptureKit"),
                 .linkedFramework("Speech"),
                 .linkedFramework("Accelerate"),
-                .linkedFramework("Network")
+                .linkedFramework("Network"),
+                .linkedFramework("FoundationModels")
             ]
         )
     ]

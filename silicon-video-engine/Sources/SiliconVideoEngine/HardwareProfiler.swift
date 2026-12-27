@@ -90,6 +90,7 @@ public struct HardwareProfile: Sendable {
 
     public func printReport() {
         let neural = AppleNeuralVideoProcessor.detectCapabilities()
+        let llm = AppleLLMEngine.availabilityStatus()
         print("""
         ╔══════════════════════════════════════════════════════════════════╗
         ║          SILICON VIDEO ENGINE (SVE) — HARDWARE PROFILE          ║
@@ -107,6 +108,7 @@ public struct HardwareProfile: Sendable {
           ML Super-Res     : \(neural.superResolution ? "YES (VT SuperResolution Scaler)" : "NO")
           ML Motion Blur   : \(neural.motionBlur ? "YES (VT Optical-Flow MotionBlur)" : "NO")
           ML Temp Denoise  : \(neural.temporalDenoise ? "YES (VT TemporalNoiseFilter)" : "NO")
+          On-Device LLM    : \(llm.message)
           In-Flight Frames : \(generation.optimalInFlightFrames) (async triple/quad buffering)
         ╚══════════════════════════════════════════════════════════════════╝
         """)

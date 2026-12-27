@@ -18,6 +18,7 @@ ML Frame Interp  : YES (VTFrameRateConversion 8K)
 ML Super-Res     : YES (VT SuperResolution Scaler)
 ML Motion Blur   : YES (VT Optical-Flow MotionBlur)
 ML Temp Denoise  : YES (VT TemporalNoiseFilter)
+On-Device LLM    : YES (Apple FoundationModels On-Device)
 In-Flight Frames : 4 (async triple/quad buffering)
 ```
 

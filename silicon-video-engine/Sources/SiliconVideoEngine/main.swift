@@ -53,6 +53,9 @@ func printUsage() {
       sve captions --in <video.mp4> --out <subs.srt> [--locale fr-FR]
           On-device Apple Speech transcription into timed .srt subtitles.
 
+      sve ai --task <summary|chapters|meta|translate|edit> --in <file.srt|video.mp4> [--out <file>] [--lang French] [--prompt "..."] [--locale fr-FR]
+          On-device Apple FoundationModels LLM assistant (summarize, chapters, title/tags, translate SRT, or prompt-to-edit).
+
       sve assemble --project <timeline.json> --out <master.mp4>
       sve assemble --sim <mode> [--video <clip.mp4>] [--image <overlay.png>] [--audio <music.m4a>] [--title "Text"] --out <master.mp4>
           Multi-track GPU Video + Image + Audio-Reactive Metal Sim (vDSP FFT) + Vector Title + Audio Mix assembly.
@@ -268,6 +271,51 @@ struct SVEEntry {
                 print("🗣️  Apple Speech on-device transcription (\(loc)) -> \(out)...")
                 let count = try await SmartCropAndSpeech.generateCaptionsSRT(inputPath: input, outputSRTPath: out, localeID: loc)
                 print("✅ Generated \(count) subtitle blocks in \(out)")
+
+            case "ai":
+                guard let task = flags["task"]?.lowercased(), let input = flags["in"] else {
+                    print("❌ Usage: sve ai --task <summary|chapters|meta|translate|edit> --in <file.srt|video.mp4> [--out <file>] [--lang French] [--prompt \"...\"]")
+                    return
+                }
+                let lang = flags["lang"] ?? "French"
+                let loc = flags["locale"] ?? "fr-FR"
+                let outPath = flags["out"] ?? "output_ai.mp4"
+
+                let result: String
+                switch task {
+                case "summary", "summarize":
+                    let text = try await AppleLLMEngine.loadOrTranscribeText(inputPath: input, localeID: loc)
+                    print("🤖 Apple FoundationModels summarizing on-device...")
+                    result = try await AppleLLMEngine.summarize(transcript: text, language: lang)
+                case "chapters":
+                    let text = try await AppleLLMEngine.loadOrTranscribeText(inputPath: input, localeID: loc)
+                    print("🤖 Apple FoundationModels generating chapters on-device...")
+                    result = try await AppleLLMEngine.generateChapters(srtText: text, language: lang)
+                case "meta", "metadata":
+                    let text = try await AppleLLMEngine.loadOrTranscribeText(inputPath: input, localeID: loc)
+                    print("🤖 Apple FoundationModels generating title/description/hashtags...")
+                    result = try await AppleLLMEngine.generateMetadata(transcript: text, language: lang)
+                case "translate":
+                    let text = try await AppleLLMEngine.loadOrTranscribeText(inputPath: input, localeID: loc)
+                    print("🤖 Apple FoundationModels translating SRT into \(lang)...")
+                    result = try await AppleLLMEngine.translateSRT(srtText: text, targetLanguage: lang)
+                case "edit", "prompt":
+                    guard let promptText = flags["prompt"] else {
+                        print("❌ Missing --prompt for --task edit")
+                        return
+                    }
+                    print("🤖 Apple FoundationModels planning `sve` edit command...")
+                    result = try await AppleLLMEngine.planEditCommand(request: promptText, inputPath: input, outputPath: outPath)
+                default:
+                    print("❌ Unknown --task '\(task)'. Use: summary | chapters | meta | translate | edit")
+                    return
+                }
+
+                if let savePath = flags["out"], task != "edit" && task != "prompt" {
+                    try result.write(toFile: savePath, atomically: true, encoding: .utf8)
+                    print("✅ Saved AI output -> \(savePath)\n")
+                }
+                print(result)
 
             case "assemble":
                 guard let out = flags["out"] else {
