@@ -46,6 +46,14 @@ Source identique : `bench_src.mp4` (`1920x1080 @ 60fps`, 3.0 s, 180 frames, 4.14
 | `sve superres --scale 2` (`720p → 1080p`) | `VTLowLatencySuperResolutionScaler` | `60 frames` en `11.51 s` (`5.2 FPS`, sortie `1920x1080 @ 30/1`) |
 | `sve smartcrop` (`16:9 → 9:16`) | `Vision` Neural Engine tracking | `120 frames`, sortie `1080x1920` |
 
+## Micro-benchmarks bas niveau C++20 (`-O3 -mcpu=apple-m4`) & ARM64 NEON (`sve neon-bench`)
+
+| Noyau bas niveau (`SVECoreCPP`) | Résultat mesuré sur Apple M4 |
+| :--- | :---: |
+| **Lock-Free SPSC Ring Buffer (`std::atomic`, aligné 64 octets)** | **`160.5 M ops/sec`** (5M paires push+pop) |
+| **ARM64 NEON 4K Y-Plane SAD (`vabdq_u8`, `3840×2160`)** | **`656 FPS`** (`10.9 GB/s`) |
+| **ARM64 NEON 4K Luma Stats (mean/min/max, `3840×2160`)** | **`687 FPS`** |
+
 ## Reproduire le benchmark vous-même
 
 ```bash

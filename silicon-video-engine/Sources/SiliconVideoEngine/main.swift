@@ -11,6 +11,8 @@ func printUsage() {
       \(TerminalUI.bold(TerminalUI.cyan("CORE & HARDWARE")))
         \(TerminalUI.green("sve info"))                              Hardware, Metal, VideoToolbox ML & LLM profile
         \(TerminalUI.green("sve bench")) [--dur 3]                   Stress-test 1080p60, 4K60 & MetalFX 4K
+        \(TerminalUI.green("sve neon-bench"))                        C++20 (-O3 -mcpu=apple-m4) ARM64 NEON + SPSC Ring Buffer
+        \(TerminalUI.green("sve fast-nv12")) --in <a> --out <b>      Zero-Copy Bi-Planar NV12→NV12 Metal 3 (no BGRA!)
 
       \(TerminalUI.bold(TerminalUI.cyan("VIDEO STUDIO & GPU (100% NATIVE)")))
         \(TerminalUI.green("sve automaster")) --in <a> --out <b>       1-click: ML Denoise → MetalFX 4K + 3D LUT + ACES + CAS
@@ -102,6 +104,29 @@ struct SVEEntry {
             switch cmd {
             case "info":
                 HardwareProfile.detect().printReport()
+
+            case "neon-bench":
+                NV12ZeroCopyEngine.runLowLevelBenchmark()
+
+            case "fast-nv12":
+                guard let input = flags["in"], let out = flags["out"] else {
+                    TerminalUI.err("Usage: sve fast-nv12 --in <in.mp4> --out <out.mp4> [--sharpen 0.55] [--contrast 1.08] [--sat 1.12]")
+                    return
+                }
+                let engine = try NV12ZeroCopyEngine()
+                TerminalUI.banner()
+                TerminalUI.step(1, 1, "Zero-Copy Bi-Planar NV12 → Metal 3 → NV12 (zero BGRA conversion)...")
+                let stats = try await engine.transcodeNV12(
+                    inputPath: input, outputPath: out,
+                    contrast: Float(flags["contrast"] ?? "1.08") ?? 1.08,
+                    saturation: Float(flags["sat"] ?? "1.12") ?? 1.12,
+                    sharpen: Float(flags["sharpen"] ?? "0.55") ?? 0.55,
+                    exposure: Float(flags["exposure"] ?? "0.0") ?? 0.0
+                )
+                TerminalUI.ok(String(format: "Fast-NV12 Complete: %d frames @ %@ (%.2f ms/f, %.2fs, %@) → %@",
+                                     stats.framesRendered,
+                                     TerminalUI.green(String(format: "%.1f FPS", stats.averageFPS)),
+                                     stats.msPerFrame, stats.elapsedSeconds, formatBytes(stats.outputBytes), out))
 
             case "ask":
                 let q = CommandLine.arguments.dropFirst(2).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)

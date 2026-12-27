@@ -10,8 +10,18 @@ let package = Package(
         .executable(name: "sve", targets: ["SiliconVideoEngine"])
     ],
     targets: [
+        .target(
+            name: "SVECoreCPP",
+            path: "Sources/SVECoreCPP",
+            publicHeadersPath: "include",
+            cxxSettings: [
+                .unsafeFlags(["-std=c++20", "-O3", "-mcpu=apple-m4"], .when(configuration: .release)),
+                .unsafeFlags(["-std=c++20", "-O2"], .when(configuration: .debug))
+            ]
+        ),
         .executableTarget(
             name: "SiliconVideoEngine",
+            dependencies: ["SVECoreCPP"],
             swiftSettings: [
                 .unsafeFlags(["-O", "-whole-module-optimization"], .when(configuration: .release))
             ],
@@ -34,5 +44,6 @@ let package = Package(
                 .linkedFramework("FoundationModels")
             ]
         )
-    ]
+    ],
+    cxxLanguageStandard: .cxx20
 )
