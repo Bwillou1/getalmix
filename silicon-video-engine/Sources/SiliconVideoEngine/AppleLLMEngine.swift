@@ -129,7 +129,25 @@ public enum AppleLLMEngine {
         return outParts.joined(separator: "\n\n")
     }
 
-    public static func askDirect(question: String, systemPrompt: String = "You are a helpful, concise assistant. Reply in the same language as the user.") async throws -> String {
+    public static func askDirect(question: String, systemPrompt: String = AutonomousVideoTools.systemPrompt) async throws -> String {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *) {
+            let model = SystemLanguageModel.default
+            guard case .available = model.availability else {
+                throw NSError(
+                    domain: "AppleLLMEngine",
+                    code: 1,
+                    userInfo: [NSLocalizedDescriptionKey: "Apple FoundationModels is unavailable: \(model.availability). Enable Apple Intelligence in System Settings."]
+                )
+            }
+            let session = LanguageModelSession(instructions: systemPrompt)
+            let response = try await session.respond(to: question)
+            if let toolResult = try await AutonomousVideoTools.tryExecuteAction(from: response.content) {
+                return toolResult
+            }
+            return response.content
+        }
+        #endif
         return try await askLocalModel(instructions: systemPrompt, prompt: question)
     }
 
@@ -142,8 +160,8 @@ public enum AppleLLMEngine {
                 return
             }
             TerminalUI.banner()
-            print("  \(TerminalUI.bold(TerminalUI.cyan("Apple Intelligence Chat"))) \(TerminalUI.dim("(type 'exit' to quit)"))\n")
-            let session = LanguageModelSession(instructions: "You are a helpful, concise video & general assistant. Reply in the same language as the user.")
+            print("  \(TerminalUI.bold(TerminalUI.cyan("Apple Intelligence Autonomous Video Chat"))) \(TerminalUI.dim("(7 live skills active • type 'exit' to quit)"))\n")
+            let session = LanguageModelSession(instructions: AutonomousVideoTools.systemPrompt)
             while true {
                 print("  \(TerminalUI.bold(TerminalUI.green("you ›"))) ", terminator: "")
                 fflush(stdout)
@@ -155,7 +173,11 @@ public enum AppleLLMEngine {
                 }
                 do {
                     let resp = try await session.respond(to: line)
-                    print("  \(TerminalUI.bold(TerminalUI.purple("ai  ›"))) \(resp.content)\n")
+                    if let toolResult = try await AutonomousVideoTools.tryExecuteAction(from: resp.content) {
+                        print("  \(TerminalUI.bold(TerminalUI.purple("ai  ›"))) \(toolResult)\n")
+                    } else {
+                        print("  \(TerminalUI.bold(TerminalUI.purple("ai  ›"))) \(resp.content)\n")
+                    }
                 } catch {
                     TerminalUI.err("Error: \(error.localizedDescription)")
                 }
