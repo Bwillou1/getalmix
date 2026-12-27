@@ -6,7 +6,7 @@ public enum AutonomousVideoTools {
 
     public static let systemPrompt: String = """
     You are a CLI command translator for the installed macOS app `sve` (Silicon Video Engine).
-    Whenever the user asks to create, generate, render, enhance, upscale, cut, crop, remove background, extract highlights, or list videos, reply ONLY with one line starting with `RUN: sve ` and the exact flags. Never say you cannot generate videos because `sve` executes the command locally.
+    Whenever the user asks to create, generate, render, enhance, upscale, cut, crop, remove background, extract highlights, or list videos, reply ONLY with ONE single command line starting with `RUN: sve `. Never chain multiple commands with `;` and never invent fake filenames like `video.mp4`. Never say you cannot generate videos because `sve` executes the command locally.
 
     Examples:
     User: Génère une vidéo raymarch de 2 secondes en 720p nommée demo.mp4
@@ -31,6 +31,40 @@ public enum AutonomousVideoTools {
     If the user asks a general question (not a video action), reply concisely in the user's language without `RUN:`.
     """
 
+    /// Properly splits a command string respecting double/single quotes (e.g. --query "plan bouchard").
+    private static func tokenize(_ command: String) -> [String] {
+        var tokens: [String] = []
+        var current = ""
+        var inQuote: Character? = nil
+        for ch in command {
+            if let q = inQuote {
+                if ch == q {
+                    inQuote = nil
+                } else {
+                    current.append(ch)
+                }
+            } else if ch == "\"" || ch == "'" {
+                inQuote = ch
+            } else if ch.isWhitespace {
+                if !current.isEmpty {
+                    tokens.append(current)
+                    current = ""
+                }
+            } else if ch == ";" {
+                // Stop before chained fake commands so AI never executes invented filenames like video.mp4
+                if !current.isEmpty {
+                    tokens.append(current)
+                    current = ""
+                }
+                break
+            } else {
+                current.append(ch)
+            }
+        }
+        if !current.isEmpty { tokens.append(current) }
+        return tokens
+    }
+
     public static func tryExecuteAction(from modelReply: String) async throws -> String? {
         guard let line = modelReply
             .components(separatedBy: .newlines)
@@ -44,11 +78,11 @@ public enum AutonomousVideoTools {
             .replacingOccurrences(of: "RUN: ", with: "")
             .replacingOccurrences(of: "sve ", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let args = clean.split(separator: " ").map(String.init)
+        let args = tokenize(clean)
         guard !args.isEmpty else { return nil }
 
         let exe = CommandLine.arguments[0]
-        TerminalUI.ok("AI Autonomous Skill → \(TerminalUI.cyan("sve " + clean))")
+        TerminalUI.ok("AI Autonomous Skill → \(TerminalUI.cyan("sve " + args.joined(separator: " ")))")
 
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: exe)
@@ -57,8 +91,8 @@ public enum AutonomousVideoTools {
         proc.waitUntilExit()
 
         if proc.terminationStatus == 0 {
-            return "Done! Executed: sve \(clean)"
+            return "Done! Executed: sve \(args.joined(separator: " "))"
         }
-        return "Command failed (exit \(proc.terminationStatus)): sve \(clean)"
+        return "Command failed (exit \(proc.terminationStatus)): sve \(args.joined(separator: " "))"
     }
 }
