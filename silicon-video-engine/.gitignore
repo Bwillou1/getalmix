@@ -1,0 +1,13 @@
+.build/
+.swiftpm/
+*.xcodeproj
+*.xcworkspace
+*.mp4
+*.mov
+*.m4a
+*.aiff
+*.srt
+live_out/
+live_test/
+.DS_Store
+__pycache__/

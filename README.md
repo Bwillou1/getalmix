@@ -1,8 +1,34 @@
 # getalmix
 
-**One command. Every format. Cryptographic proof.**
+**Native. Faster. Local.**
 
-getalmix is the local-first video archiver: paste **any video URL** — an HLS stream, a YouTube/Facebook/TikTok post, a page with an embed — and it downloads **in parallel with automatic retries**, remuxes to a **universally playable MP4** by default, shows a live progress bar, and writes a **SHA-256 receipt** proving exactly what you got — all on your machine, with no servers and no telemetry. It also archives IIIF deep-zoom image collections the same way.
+**getalmix** evolves into a **100% native Apple Silicon (M1–M4) video & media engine** — powered by [`silicon-video-engine` (`sve`)](silicon-video-engine/README.md) with **zero external FFmpeg calls** on macOS, plus the classic cross-platform local-first Python CLI & web UI below.
+
+| Engine (`1080p60 → 4K60 HEVC`, 180 frames on Apple M4) | Pipeline | Time | Speed |
+| :--- | :--- | :---: | :---: |
+| **FFmpeg 9.1** | `lanczos` 4K + `unsharp` + `eq` + `hevc_videotoolbox` | `8.09 s` | `22.2 FPS` |
+| **getalmix `sve enhance`** | Zero-copy **MetalFX 4K** + **3D LUT `kodak2383`** + **ACES Filmic** + **CAS** + **Bloom** | **`4.95 s`** | **`36.3 FPS` (+63%)** |
+| **getalmix `sve turbo --workers 4`** | 4 parallel MetalFX 4K + 3D LUT workers + lossless passthrough stitch | **`5.07 s`** | **`35.5 FPS`** |
+| **getalmix `sve automaster`** | Hardware **ML Temporal Denoise** (`44.3 FPS`) → **MetalFX 4K + LUT + ACES + CAS** (`33.7 FPS`) | **`9.49 s`** | **2 hardware passes** |
+
+Full reproducible logs and hardware specs: **[`silicon-video-engine/BENCHMARKS.md`](silicon-video-engine/BENCHMARKS.md)**.
+
+### Quick Start — Native Apple Silicon Engine (`sve`)
+
+```bash
+cd silicon-video-engine
+swift build -c release
+.build/release/sve info
+.build/release/sve automaster --in input.mp4 --out master_4k.mp4 --lut tealorange --denoise 0.5 --res 4k
+```
+
+See [`silicon-video-engine/README.md`](silicon-video-engine/README.md) for all commands (`enhance`, `turbo`, `interpolate`, `superres`, `motionblur`, `denoise-ml`, `assemble`, `master-audio`, `cut`, `smartcrop`, `captions`, `capture`, `stream`, `fetch`).
+
+---
+
+## Classic Python Archiver CLI
+
+getalmix also includes the cross-platform Python CLI for HLS streams, IIIF deep-zoom archives, and local `yt-dlp`/Streamlink workflows — all on your machine, with no servers and no telemetry.
 
 [![CI](https://github.com/Bwillou1/getalmix/actions/workflows/ci.yml/badge.svg)](https://github.com/Bwillou1/getalmix/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
