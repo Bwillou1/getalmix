@@ -49,6 +49,7 @@ func printUsage() {
         \(TerminalUI.green("sve capture"))   --out <b> [--dur 5] [--fps 60] [--enhance]
         \(TerminalUI.green("sve stream"))    --mode <m> [--port 8787] [--res 720p] [--fps 60]
         \(TerminalUI.green("sve fetch"))     --url <u> --out <b> [--workers 8] [--enhance-4k]
+        \(TerminalUI.green("sve find-media")) [--query <q>] [--type video|photo|all] [--source spotlight|photos] [--year 2025]
     """)
 }
 
@@ -256,6 +257,35 @@ struct SVEEntry {
                 for d in targets.displays { print("   - \(d)") }
                 print("🪟 ScreenCaptureKit Top Windows:")
                 for w in targets.windows { print("   - \(w)") }
+
+            case "find-media":
+                let query = flags["query"] ?? ""
+                let type = flags["type"] ?? "video"
+                let source = (flags["source"] ?? "spotlight").lowercased()
+                let limit = Int(flags["limit"] ?? "10") ?? 10
+                let year = flags["year"].flatMap(Int.init)
+                TerminalUI.banner()
+                if source == "photos" {
+                    TerminalUI.step(1, 1, "Searching Apple Photos Library (type=\(type)\(year.map { ", year=\($0)" } ?? ""))...")
+                    let res = MediaSearchEngine.searchPhotosLibrary(mediaType: type, year: year, limit: limit)
+                    if res.items.isEmpty {
+                        TerminalUI.warn(res.statusMessage)
+                    } else {
+                        for item in res.items {
+                            TerminalUI.ok("[\(item.mediaType)] \(item.createdAt)  id=\(item.pathOrID)")
+                        }
+                    }
+                } else {
+                    TerminalUI.step(1, 1, "Searching Mac Spotlight for '\(query)' (type=\(type))...")
+                    let items = MediaSearchEngine.searchLocalSpotlight(query: query, mediaType: type, limit: limit)
+                    if items.isEmpty {
+                        TerminalUI.warn("No matching media found for '\(query)'.")
+                    } else {
+                        for item in items {
+                            TerminalUI.ok("[\(item.mediaType)] \(item.pathOrID)")
+                        }
+                    }
+                }
 
             case "capture":
                 let out = flags["out"] ?? "screen_capture.mp4"

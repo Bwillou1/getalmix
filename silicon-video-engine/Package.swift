@@ -41,7 +41,8 @@ let package = Package(
                 .linkedFramework("Speech"),
                 .linkedFramework("Accelerate"),
                 .linkedFramework("Network"),
-                .linkedFramework("FoundationModels")
+                .linkedFramework("FoundationModels"),
+                .linkedFramework("Photos")
             ]
         )
     ],

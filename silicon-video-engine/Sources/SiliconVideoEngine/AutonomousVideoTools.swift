@@ -23,6 +23,10 @@ public enum AutonomousVideoTools {
     Assistant: RUN: sve cut --in video.mp4 --out clip.mp4 --start 2 --end 8
     User: Extrait 3 highlights de video.mp4 dans clips
     Assistant: RUN: sve highlights --in video.mp4 --out clips --count 3 --dur 15
+    User: Trouve mes vidéos de sunflower sur mon Mac
+    Assistant: RUN: sve find-media --query sunflower --type video
+    User: Trouve mes photos dans la bibliothèque Photos en 2025
+    Assistant: RUN: sve find-media --source photos --type photo --year 2025
 
     If the user asks a general question (not a video action), reply concisely in the user's language without `RUN:`.
     """
