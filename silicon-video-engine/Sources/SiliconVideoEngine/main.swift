@@ -34,6 +34,9 @@ func printUsage() {
         \(TerminalUI.green("sve motionblur"))   --in <a> --out <b> [--strength 55]
         \(TerminalUI.green("sve denoise-ml"))   --in <a> --out <b> [--strength 0.65]
         \(TerminalUI.green("sve smartcrop"))    --in <a> --out <b>     Vision Neural Engine 16:9 → 9:16
+        \(TerminalUI.green("sve bg-remove"))    --in <a> --out <b> [--bg bokeh|green|black|nebula|raymarch]
+        \(TerminalUI.green("sve highlights"))   --in <a> --out <dir> [--count 3] [--dur 15]
+        \(TerminalUI.green("sve watch"))        --in <dir> --out <dir> [--preset automaster|shorts] [--lut tealorange]
         \(TerminalUI.green("sve captions"))     --in <a> --out <s.srt> [--locale fr-FR]
         \(TerminalUI.green("sve ai"))           --task <summary|chapters|meta|translate|edit> --in <f>
         \(TerminalUI.green("sve ai-auto"))      --in <a> --out <b> --prompt "..." [--yes]
@@ -245,6 +248,44 @@ struct SVEEntry {
                 print("🧠 Vision Neural Engine SmartCrop 16:9 -> 9:16 (1080x1920)...")
                 let frames = try await SmartCropAndSpeech.smartCropVertical(inputPath: input, outputPath: out)
                 print("✅ SmartCrop complete: \(frames) frames written to \(out)")
+
+            case "bg-remove":
+                guard let input = flags["in"], let out = flags["out"] else {
+                    TerminalUI.err("Usage: sve bg-remove --in <in.mp4> --out <out.mp4> [--bg bokeh|green|black|nebula|raymarch] [--blur 28]")
+                    return
+                }
+                let bg = flags["bg"] ?? "bokeh"
+                let blur = Float(flags["blur"] ?? "28") ?? 28.0
+                TerminalUI.banner()
+                TerminalUI.step(1, 1, "Vision Neural Engine Person Segmentation (background=\(bg))...")
+                let stats = try await MagicFeaturesEngine.removeOrReplaceBackground(inputPath: input, outputPath: out, mode: bg, blurRadius: blur)
+                TerminalUI.ok(String(format: "BG-Remove complete: %d frames @ %.1f FPS (%.2fs, %@) → %@",
+                                     stats.framesRendered, stats.averageFPS, stats.elapsedSeconds, formatBytes(stats.outputBytes), out))
+
+            case "highlights":
+                guard let input = flags["in"], let outDir = flags["out"] else {
+                    TerminalUI.err("Usage: sve highlights --in <long.mp4> --out <dir> [--count 3] [--dur 15]")
+                    return
+                }
+                let count = Int(flags["count"] ?? "3") ?? 3
+                let dur = Double(flags["dur"] ?? "15") ?? 15.0
+                TerminalUI.banner()
+                TerminalUI.step(1, 2, "Scoring audio energy with Accelerate vDSP (top \(count) clips × \(Int(dur))s)...")
+                let clips = try await MagicFeaturesEngine.extractHighlights(inputPath: input, outputDir: outDir, clipCount: count, clipDuration: dur)
+                TerminalUI.step(2, 2, "Exported \(clips.count) highlight clips → \(outDir)")
+                for c in clips {
+                    TerminalUI.ok(String(format: "Clip #%d: %.1fs → %.1fs  (score=%.4f)  %@", c.index, c.start, c.end, c.energyScore, c.outputPath))
+                }
+
+            case "watch":
+                guard let inDir = flags["in"], let outDir = flags["out"] else {
+                    TerminalUI.err("Usage: sve watch --in <drop_dir> --out <ready_dir> [--preset automaster|shorts] [--lut tealorange]")
+                    return
+                }
+                let preset = flags["preset"] ?? "automaster"
+                let lut = flags["lut"] ?? "tealorange"
+                let maxSec = Double(flags["max-seconds"] ?? "0") ?? 0
+                try await MagicFeaturesEngine.watchFolder(inputDir: inDir, outputDir: outDir, preset: preset, lut: lut, maxSeconds: maxSec)
 
             case "captions":
                 guard let input = flags["in"], let out = flags["out"] else {

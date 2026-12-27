@@ -37,6 +37,8 @@ Moteur vidéo natif **100 % Apple Silicon (M1–M4, optimisé M4)** écrit en **
 - **`SmartCropAndSpeech.swift`** : Recadrage automatique `16:9 → 9:16` par suivi de saillance (`Vision` Neural Engine) et sous-titres `.srt` sur appareil (`Speech`).
 - **`AppleLLMEngine.swift`** : LLM **Apple `FoundationModels` sur appareil** (zéro clé API, zéro serveur) pour résumer (`summary`), chapitrer (`chapters`), générer titre/description/hashtags (`meta`), traduire des `.srt` (`translate`), planifier (`ai --task edit`) et **exécuter automatiquement** (`ai-auto`) un montage en langage naturel.
 - **`StudioWowEngine.swift`** : Générateur 1-clic **`sve shorts`** (`16:9 → 9:16` + débruitage ML + sous-titres GPU + 3D LUT + métadonnées IA), incrustation GPU **`sve burn-subs`** (pastilles `CoreText` animées sur Metal 3), et suppression automatique des silences **`sve autocut-silence`** (`Accelerate vDSP`).
+- **`MagicFeaturesEngine.swift`** : Détourage cinéma sans fond vert **`sve bg-remove`** (`Vision` Neural Engine + bokeh / fond vert / shaders 3D), auto-clipper **`sve highlights`** (`Accelerate vDSP`), et dossier magique automatique **`sve watch`**.
+- **`VirtualCamera/`** : Blueprint **`CoreMediaIO`** System Extension pour caméra virtuelle macOS.
 - **`TerminalUI.swift`** : Interface terminal colorée ANSI (bannières, encadrés, badges d’état, barres de progression en direct avec FPS).
 - **`NativeMediaFetchEngine.swift`** : Téléchargement réseau natif `URLSession` HTTP/3 multi-connexions et flux HLS (`.m3u8`) en parallèle avec sélection automatique de la meilleure qualité.
 
@@ -109,6 +111,11 @@ brew install gum && ./sve-menu.sh
 .build/release/sve shorts --in landscape.mp4 --out viral_9_16.mp4 --lut tealorange --denoise 0.4 --meta
 .build/release/sve burn-subs --in video.mp4 --srt subs.srt --out video_subs.mp4 --lut tealorange
 .build/release/sve autocut-silence --in podcast.mp4 --out tight.mp4 --db -35 --min-silence 0.45
+
+# Détourage magique sans fond vert, Auto-Clipper & Dossier magique
+.build/release/sve bg-remove --in video.mp4 --out bokeh.mp4 --bg bokeh
+.build/release/sve highlights --in long.mp4 --out clips_dir --count 3 --dur 15
+.build/release/sve watch --in ~/Movies/SVE-Drop --out ~/Movies/SVE-Ready --preset automaster --lut tealorange
 .build/release/sve capture --out ecran.mp4 --dur 10 --fps 60 --enhance
 .build/release/sve stream --mode raymarch --res 720p --fps 60 --dur 30 --port 8787
 
