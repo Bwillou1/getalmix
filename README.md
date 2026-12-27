@@ -15,6 +15,15 @@ Full reproducible logs and hardware specs: **[`silicon-video-engine/BENCHMARKS.m
 
 ### Ultra-Simple Quick Start (Mac M1–M4)
 
+**Install with Homebrew:**
+
+```bash
+brew tap Bwillou1/getalmix https://github.com/Bwillou1/getalmix.git
+brew install --HEAD Bwillou1/getalmix/sve
+```
+
+**Or build from source:**
+
 ```bash
 cd silicon-video-engine
 swift build -c release
