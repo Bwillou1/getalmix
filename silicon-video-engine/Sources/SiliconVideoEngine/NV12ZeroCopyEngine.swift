@@ -175,44 +175,69 @@ public final class NV12ZeroCopyEngine: @unchecked Sendable {
         let tg = MTLSize(width: tgW, height: tgH, depth: 1)
         let grid = MTLSize(width: (uvW + tgW - 1) / tgW, height: (uvH + tgH - 1) / tgH, depth: 1)
 
-        var frames = 0
-        while let sample = vOut.copyNextSampleBuffer() {
-            guard let inPB = CMSampleBufferGetImageBuffer(sample) else { continue }
-            let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+        // Quad-buffered async GPU -> VideoToolbox pipeline on a dedicated high-priority thread (zero async overhead!)
+        let frames: Int = await withCheckedContinuation { cont in
+            DispatchQueue.global(qos: .userInteractive).async {
+                let inFlightSem = DispatchSemaphore(value: 4)
+                let encodeQueue = DispatchQueue(label: "com.sve.nv12.encode.serial", qos: .userInteractive)
+                var count = 0
 
-            var outPBOpt: CVPixelBuffer?
-            CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &outPBOpt)
-            guard let outPB = outPBOpt else { continue }
+                while let sample = vOut.copyNextSampleBuffer() {
+                    guard let inPB = CMSampleBufferGetImageBuffer(sample) else { continue }
+                    let pts = CMSampleBufferGetPresentationTimeStamp(sample)
 
-            var inYCV: CVMetalTexture?, inUVCV: CVMetalTexture?, outYCV: CVMetalTexture?, outUVCV: CVMetalTexture?
-            CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, cache, inPB, nil, .r8Unorm, w, h, 0, &inYCV)
-            CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, cache, inPB, nil, .rg8Unorm, uvW, uvH, 1, &inUVCV)
-            CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, cache, outPB, nil, .r8Unorm, w, h, 0, &outYCV)
-            CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, cache, outPB, nil, .rg8Unorm, uvW, uvH, 1, &outUVCV)
+                    inFlightSem.wait()
 
-            if let inY = inYCV.flatMap(CVMetalTextureGetTexture),
-               let inUV = inUVCV.flatMap(CVMetalTextureGetTexture),
-               let outY = outYCV.flatMap(CVMetalTextureGetTexture),
-               let outUV = outUVCV.flatMap(CVMetalTextureGetTexture),
-               let cb = queue.makeCommandBuffer(),
-               let enc = cb.makeComputeCommandEncoder() {
-                enc.setComputePipelineState(nv12Pipeline)
-                enc.setTexture(inY, index: 0)
-                enc.setTexture(inUV, index: 1)
-                enc.setTexture(outY, index: 2)
-                enc.setTexture(outUV, index: 3)
-                enc.setBytes(&gradeU, length: MemoryLayout<GradeU>.stride, index: 0)
-                enc.dispatchThreadgroups(grid, threadsPerThreadgroup: tg)
-                enc.endEncoding()
-                cb.commit()
-                await cb.completed()
+                    var outPBOpt: CVPixelBuffer?
+                    CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &outPBOpt)
+                    guard let outPB = outPBOpt else {
+                        inFlightSem.signal()
+                        continue
+                    }
+
+                    var inYCV: CVMetalTexture?, inUVCV: CVMetalTexture?, outYCV: CVMetalTexture?, outUVCV: CVMetalTexture?
+                    CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, cache, inPB, nil, .r8Unorm, w, h, 0, &inYCV)
+                    CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, cache, inPB, nil, .rg8Unorm, uvW, uvH, 1, &inUVCV)
+                    CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, cache, outPB, nil, .r8Unorm, w, h, 0, &outYCV)
+                    CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, cache, outPB, nil, .rg8Unorm, uvW, uvH, 1, &outUVCV)
+
+                    guard let inY = inYCV.flatMap(CVMetalTextureGetTexture),
+                          let inUV = inUVCV.flatMap(CVMetalTextureGetTexture),
+                          let outY = outYCV.flatMap(CVMetalTextureGetTexture),
+                          let outUV = outUVCV.flatMap(CVMetalTextureGetTexture),
+                          let cb = self.queue.makeCommandBuffer(),
+                          let enc = cb.makeComputeCommandEncoder() else {
+                        inFlightSem.signal()
+                        continue
+                    }
+
+                    enc.setComputePipelineState(self.nv12Pipeline)
+                    enc.setTexture(inY, index: 0)
+                    enc.setTexture(inUV, index: 1)
+                    enc.setTexture(outY, index: 2)
+                    enc.setTexture(outUV, index: 3)
+                    enc.setBytes(&gradeU, length: MemoryLayout<GradeU>.stride, index: 0)
+                    enc.dispatchThreadgroups(grid, threadsPerThreadgroup: tg)
+                    enc.endEncoding()
+                    cb.commit()
+
+                    let kInY = inYCV, kInUV = inUVCV, kOutY = outYCV, kOutUV = outUVCV
+                    encodeQueue.async {
+                        cb.waitUntilCompleted()
+                        _ = (kInY, kInUV, kOutY, kOutUV)
+                        while !vIn.isReadyForMoreMediaData {
+                            Thread.sleep(forTimeInterval: 0.0002)
+                        }
+                        adaptor.append(outPB, withPresentationTime: pts)
+                        inFlightSem.signal()
+                    }
+                    count += 1
+                }
+
+                encodeQueue.sync {}
+                CVMetalTextureCacheFlush(cache, 0)
+                cont.resume(returning: count)
             }
-
-            while !vIn.isReadyForMoreMediaData {
-                try await Task.sleep(nanoseconds: 250_000)
-            }
-            adaptor.append(outPB, withPresentationTime: pts)
-            frames += 1
         }
 
         vIn.markAsFinished()

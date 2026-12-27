@@ -54,6 +54,16 @@ Source identique : `bench_src.mp4` (`1920x1080 @ 60fps`, 3.0 s, 180 frames, 4.14
 | **ARM64 NEON 4K Y-Plane SAD (`vabdq_u8`, `3840×2160`)** | **`656 FPS`** (`10.9 GB/s`) |
 | **ARM64 NEON 4K Luma Stats (mean/min/max, `3840×2160`)** | **`687 FPS`** |
 
+## Duel sur vraie vidéo libre de droits (Wikimedia Commons / NOAA Domaine Public)
+
+Source réelle : `Jellyfish- 2016 Deepwater Exploration of the Marianas.webm` (10.85 MB, domaine public NOAA, extrait 6 s / 180 frames).
+
+| Moteur | Pipeline exécuté | Temps réel | Vitesse | Sortie |
+| :--- | :--- | :---: | :---: | :--- |
+| **FFmpeg 9.1** | `scale=3840:2160:flags=lanczos,unsharp=5:5:0.8,eq=contrast=1.08:saturation=1.12` + `hevc_videotoolbox` | `28.28 s` (`user 14.75s`, `sys 0.73s`) | `6.4 FPS` | `ff_jelly_4k.mp4` |
+| **SVE `enhance`** | Zero-Copy **MetalFX 4K** + **3D LUT `tealorange`** + **ACES** + **CAS** + VideoToolbox | **`14.65 s`** | **`12.3 FPS`** (`×1.93` plus rapide) | `7.25 MB` |
+| **SVE `auto-grade`** | Analyse **Vision Neural Engine + ARM64 NEON** (`luma=21.7/255 → +0.69 EV, sat 1.14×, LUT cyberneon`) | **`7.99 s`** | **`22.5 FPS`** | `4.42 MB` |
+
 ## Reproduire le benchmark vous-même
 
 ```bash

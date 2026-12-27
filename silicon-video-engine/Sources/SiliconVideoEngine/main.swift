@@ -36,6 +36,7 @@ func printUsage() {
         \(TerminalUI.green("sve motionblur"))   --in <a> --out <b> [--strength 55]
         \(TerminalUI.green("sve denoise-ml"))   --in <a> --out <b> [--strength 0.65]
         \(TerminalUI.green("sve smartcrop"))    --in <a> --out <b>     Vision Neural Engine 16:9 → 9:16
+        \(TerminalUI.green("sve auto-grade"))   --in <a> [--out <b>]   AI Face/Quality/Exposure analysis (NEON+Vision) → auto LUT & grade
         \(TerminalUI.green("sve bg-remove"))    --in <a> --out <b> [--bg bokeh|green|black|nebula|raymarch]
         \(TerminalUI.green("sve highlights"))   --in <a> --out <dir> [--count 3] [--dur 15]
         \(TerminalUI.green("sve watch"))        --in <dir> --out <dir> [--preset automaster|shorts] [--lut tealorange]
@@ -273,6 +274,35 @@ struct SVEEntry {
                 print("🧠 Vision Neural Engine SmartCrop 16:9 -> 9:16 (1080x1920)...")
                 let frames = try await SmartCropAndSpeech.smartCropVertical(inputPath: input, outputPath: out)
                 print("✅ SmartCrop complete: \(frames) frames written to \(out)")
+
+            case "auto-grade":
+                guard let input = flags["in"] else {
+                    TerminalUI.err("Usage: sve auto-grade --in <in.mp4> [--out <graded.mp4>] [--samples 12] [--res 4k]")
+                    return
+                }
+                let samples = Int(flags["samples"] ?? "12") ?? 12
+                TerminalUI.banner()
+                TerminalUI.step(1, flags["out"] != nil ? 2 : 1, "Analyzing frames with Vision Neural Engine + ARM64 NEON luma stats...")
+                let report = try await AIVideoAnalyzer.analyze(inputPath: input, maxSamples: samples)
+                AIVideoAnalyzer.printReport(report)
+
+                if let out = flags["out"] {
+                    TerminalUI.step(2, 2, "Applying AI-recommended grade + 3D LUT (\(report.recommendedLUT)) → \(out)...")
+                    let res = parseRes(flags["res"])
+                    let metal = try MetalProcessor()
+                    try metal.loadLUT(presetOrPath: report.recommendedLUT, intensity: 0.85)
+                    let vt = VideoToolboxEngine(metal: metal)
+                    var g = GradeConfig()
+                    g.exposure = report.recommendedExposure
+                    g.contrast = report.recommendedContrast
+                    g.saturation = report.recommendedSaturation
+                    g.sharpen = report.recommendedSharpen
+                    g.filmic = 0.20
+                    let stats = try await vt.enhanceVideo(inputPath: input, outputPath: out, targetWidth: res?.0, targetHeight: res?.1, grade: g, codec: .hevc, bitrateMbps: 35.0)
+                    TerminalUI.ok(String(format: "Auto-Grade complete: %d frames @ %@ (%.2fs, %@) → %@",
+                                         stats.framesRendered, TerminalUI.green(String(format: "%.1f FPS", stats.averageFPS)),
+                                         stats.elapsedSeconds, formatBytes(stats.outputBytes), out))
+                }
 
             case "bg-remove":
                 guard let input = flags["in"], let out = flags["out"] else {
