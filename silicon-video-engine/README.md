@@ -104,3 +104,8 @@ swift build -c release
 - Swift 6 (Command Line Tools ou Xcode)
 - `VTFrameRateConversion` / `VTMotionBlur` : macOS 15.4+
 - `VTLowLatencySuperResolutionScaler` / `VTTemporalNoiseFilter` : macOS 26.0+
+- *(Optionnel)* [`charmbracelet/gum`](https://github.com/charmbracelet/gum) (`brew install gum`) pour le menu interactif `./sve-menu.sh`
+
+## Licences tierces & Crédits
+
+- Menu interactif optionnel [`sve-menu.sh`](sve-menu.sh) : utilise [`charmbracelet/gum`](https://github.com/charmbracelet/gum) — **Licence MIT** (© Charmbracelet, Inc.). Sans `gum`, `sve` fonctionne entièrement avec son interface terminal ANSI native intégrée (`TerminalUI.swift`).
